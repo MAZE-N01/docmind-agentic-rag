@@ -110,7 +110,7 @@ All settings are environment variables (see `.env.example`).
 |---|---|---|
 | `LLM_BASE_URL` | Groq OpenAI endpoint | Any OpenAI-compatible API (Groq, OpenAI, Ollama, ...) |
 | `LLM_API_KEY` | – | Your API key |
-| `LLM_MODEL` | `llama-3.1-8b-instant` | Chat model — set one your provider offers |
+| `LLM_MODEL` | `openai/gpt-oss-20b` | Chat model — set one your provider offers |
 | `ARABIC_MODEL` | *(same as LLM_MODEL)* | Optional stronger model used only for Arabic answers |
 | `EMBED_MODEL` | `all-MiniLM-L6-v2` | Embedding model (use a multilingual one for Arabic documents) |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `200` / `40` | Words per chunk / overlap |
