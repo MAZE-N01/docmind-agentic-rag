@@ -1,0 +1,239 @@
+"""Pure-python helpers (no heavy imports) so they are fast to unit-test in CI."""
+import json
+import re
+
+_AR = re.compile(r"[\u0600-\u06FF]")
+_EN_REQ = re.compile(r"\benglish\b|[اإ]نجليزي", re.I)
+_LANG_PHRASES = re.compile(
+    r"\(?\b(?:answer|reply|respond|explain|say)?\s*(?:in|into|to)?\s*(?:arabic|english)\b\)?"
+    r"|(?:جاوب|اجب|أجب|رد|اشرح)?\s*(?:باللغة\s*)?"
+    r"(?:ال|با?ل?)?(?:عربي(?:ة)?|[اإ]نجليزي(?:ة)?)",
+    re.I,
+)
+_FILLER = re.compile(
+    r"\b(?:and|what|whats|is|are|it|this|that|the|please|now|again|can|you|say|tell|me|give|"
+    r"answer|how|about|و|ايه|إيه|ده|دي|هو|هي|معني|معنى)\b|[؟?.!,،()]",
+    re.I,
+)
+_BROAD = re.compile(
+    r"summar|overview|tl;?dr|main (?:point|idea|topic|contribution|takeaway)s?"
+    r"|key (?:point|idea|takeaway|finding)s?|most important"
+    r"|what(?:'s| is| does) (?:this|the) (?:pdf|document|paper|file|doc|book|article|text)"
+    r"|(?:about|explain|describe) (?:this|the) (?:pdf|document|paper|file|doc|book|article|text)"
+    r"|\b(?:all|each|every|my|these|the)\b (?:of )?(?:my |the |these )?(?:pdfs?|files?|documents?|docs)\b.{0,15}\b(?:about|cover|topics?)"
+    r"|\bwhat(?:'s| is) this about\b"
+    r"|\bwhat(?:'s| is| are)? (?:in |inside )?(?:my|these|our|the) (?:pdfs?|files?|documents?|docs)\b"
+    r"|\b(?:about|explain|describe) (?:all )?(?:my|these|our|the|this) (?:pdfs?|files?|documents?|docs)\b"
+    r"|\bwhat(?:'s| is| are)? (?:is |are )?(?:in|inside) (?:all |each )?(?:of )?(?:my |the |these )?(?:pdfs?|files?|documents?|docs)\b"
+    r"|ملخص|لخص|تلخيص|نبذة|عن (?:ا|إ)يه|بيتكلم عن|يتحدث عن|الفكرة الرئيسية"
+    r"|اهم النقاط|أهم النقاط|\b(?:أهم|اهم)\b",
+    re.I,
+)
+_FOLLOWUP = re.compile(
+    r"\b(?:it|its|this|that|these|those|they|them|he|she|more|again|same)\b"
+    r"|\b(?:هو|هي|ده|دي|دا|هذا|هذه|ذلك|عنه|عنها|كمان|برضو)\b",
+    re.I,
+)
+
+
+def chunk_words(text: str, size: int = 200, overlap: int = 40) -> list[str]:
+    """Split text into overlapping word windows."""
+    words = text.split()
+    if not words:
+        return []
+    step = max(size - overlap, 1)
+    chunks = []
+    for i in range(0, len(words), step):
+        window = words[i:i + size]
+        if window:
+            chunks.append(" ".join(window))
+        if i + size >= len(words):
+            break
+    return chunks
+
+
+def tokenize(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def has_arabic(text: str) -> bool:
+    return bool(_AR.search(text))
+
+
+def answer_lang(question: str, lang: str = "auto") -> str:
+    """'ar', 'en' or 'auto'. Sidebar choice wins; otherwise detect from the question."""
+    if lang in ("ar", "en"):
+        return lang
+    if _EN_REQ.search(question):
+        return "en"
+    if has_arabic(question) or re.search(r"\barabic\b", question, re.I):
+        return "ar"
+    return "auto"
+
+
+def clean_question(q: str) -> str:
+    """Remove 'answer in arabic' style instructions so they don't pollute the search."""
+    c = _LANG_PHRASES.sub(" ", q)
+    c = re.sub(r"\s+", " ", c).strip(" ()[]-:،,")
+    return c or q
+
+
+def is_lang_only(q: str) -> bool:
+    """'and in english?' / 'what is it in arabic' -> just a language request, no new topic."""
+    if not _LANG_PHRASES.search(q):
+        return False
+    rest = _FILLER.sub(" ", _LANG_PHRASES.sub(" ", q))
+    return not rest.strip()
+
+
+def is_broad(q: str) -> bool:
+    """Whole-document questions: summary, overview, 'what is this pdf about', ..."""
+    return bool(_BROAD.search(q))
+
+
+def needs_followup(q: str, history: list | None) -> bool:
+    """Only spend an extra LLM call when the question looks like a follow-up."""
+    return bool(history) and (len(q.split()) <= 6 or bool(_FOLLOWUP.search(q)))
+
+
+def sample_evenly(items: list, n: int) -> list:
+    if len(items) <= n:
+        return list(items)
+    step = len(items) / n
+    return [items[int(i * step)] for i in range(n)]
+
+
+def rrf(rankings: list[list[str]], k: int = 60) -> list[str]:
+    """Reciprocal Rank Fusion: merge several ranked id lists into one."""
+    scores: dict[str, float] = {}
+    for ranking in rankings:
+        for rank, _id in enumerate(ranking):
+            scores[_id] = scores.get(_id, 0.0) + 1.0 / (k + rank + 1)
+    return sorted(scores, key=scores.get, reverse=True)
+
+
+def extract_json(text: str):
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return None
+
+
+def strip_latex(text: str) -> str:
+    """Turn LaTeX-ish math into readable plain text (LLMs love to emit it)."""
+    if "\\" not in text and "$" not in text:
+        return text
+    t = text
+    t = re.sub(r"\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}", r"\1", t)
+    t = re.sub(r"\\sqrt\{([^{}]*)\}", r"sqrt(\1)", t)
+    t = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", t)
+    t = t.replace("\\cdot", "*").replace("\\times", "×").replace("\\leq", "<=").replace("\\geq", ">=")
+    t = re.sub(r"\\[,;:!]", " ", t)
+    t = re.sub(r"\\[()\[\]]", "", t)
+    t = re.sub(r"\$([^$\n]+)\$", r"\1", t)
+    t = re.sub(r"([_^])\{([^{}]*)\}", r"\1\2", t)
+    t = re.sub(r"\\([a-zA-Z]+)", r"\1", t)
+    return t.replace("{", "").replace("}", "")
+
+
+_REWRITE = re.compile(
+    r"\b(?:simpler|simplify|simplified|simple (?:words|terms|english|way)|keep it simple|make it simple|"
+    r"shorter|shorten|short version|briefly|brief|eli5|like i'?m (?:5|five|12|twelve)|"
+    r"bullets?|bullet points|rephrase|reword|summari[sz]e (?:it|that|this|your answer|the answer))\b"
+    r"|ا?بسط|أبسط|بسّط|اختصر|اختصار|مختصر|ببساطة|بشكل مبسط",
+    re.I,
+)
+_REWRITE_FILLER = re.compile(
+    r"\b(?:pls|plz|please|answer|answers|explanation|version|way|make|give|me|a|an|the|one|that|it|this|"
+    r"to|be|more|really|very|much|little|bit|can|you|could|would|now|again|and|but|explain|say|tell|put|write|"
+    r"ممكن|لو|سمحت|من|فضلك|ارجوك|اجابة|الاجابة|الإجابة|اجابه|الاجابه|جواب|الجواب|شرح|اشرح|اشرحها|لي|"
+    r"عايز|عاوز|اكتر|أكثر|شوية|قليل|ده|دي)\b|[؟?.!,،()]",
+    re.I,
+)
+_SMALLTALK = re.compile(
+    r"^(?:hi|hello|hey|hiya|yo|thanks|thank you|thx|ok|okay|cool|nice|great|good (?:morning|evening|night)|"
+    r"how are you|how'?s it going|what'?s up|bye|goodbye|see you|lol|haha|"
+    r"مرحبا|اهلا|أهلا|هاي|هلا|السلام عليكم|صباح الخير|مساء الخير|شكرا|شكراً|متشكر|تسلم|ميرسي|تمام|حلو|باي|"
+    r"مع السلامة|(?:انت|إنت|أنت) عامل (?:ايه|إيه)|عامل (?:ايه|إيه)|ازيك|إزيك|كيف حالك|شلونك)"
+    r"(?:\s+\S+){0,2}$",
+    re.I,
+)
+_FEELING = re.compile(r"^(?:i(?:'m| am| feel)|im|انا|أنا)\s+\S+(?:\s+\S+)?$", re.I)
+_DETAIL = re.compile(
+    r"detail|detal|very long|long answer|elaborat|expand|in[- ]depth|deeper|thorough|comprehensive"
+    r"|\bm+o+r+e+\b|same (?:answer|thing)"
+    r"|بالتفصيل|تفصيل|تفاصيل|مفصل|مفصّل|طويل|اكتر|أكثر|زيادة|نفس الاجابة|نفس الإجابة",
+    re.I,
+)
+
+
+def is_rewrite(q: str) -> bool:
+    """'make it shorter' / 'simpler answer in arabic pls': rewrite the previous answer, no new topic."""
+    if not _REWRITE.search(q):
+        return False
+    rest = _REWRITE.sub(" ", _LANG_PHRASES.sub(" ", q))
+    rest = _REWRITE_FILLER.sub(" ", _FILLER.sub(" ", rest))
+    return not rest.strip()
+
+
+def is_smalltalk(q: str) -> bool:
+    t = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", q.lower())).strip()
+    return bool(t) and bool(_SMALLTALK.match(t) or _FEELING.match(t))
+
+
+def wants_detail(q: str) -> bool:
+    return bool(_DETAIL.search(q))
+
+
+_LIBRARY = re.compile(
+    r"\b(?:how many|list|show|which|what)\b.{0,25}\b(?:files?|pdfs?|documents?|docs)\b.{0,25}"
+    r"\b(?:do i have|have i|are there|are indexed|are loaded|uploaded|indexed)\b"
+    r"|\b(?:list|names?) (?:of )?(?:all )?(?:my |the )?(?:files?|pdfs?|documents?)\b"
+    r"|\bshow (?:me )?(?:all )?(?:my |the )?(?:files?|pdfs?|documents?)\b"
+    r"|\bi have \d+ (?:files?|pdfs?|documents?)\b"
+    r"|\bnot all (?:of )?(?:my |the )?(?:files?|pdfs?|documents?)\b"
+    r"|كام ملف|عندي \d+ ملف|قائمة الملفات",
+    re.I,
+)
+
+
+def is_library_question(q: str) -> bool:
+    """Questions about the file library itself ('how many files do I have?'), not about file contents."""
+    return bool(_LIBRARY.search(q))
+
+
+_REFINE = re.compile(
+    r"\b(?:too|much|long|longer|short|shorter|brief|briefly|sentences?|sentense|each|every|sum|summari[sz]e|"
+    r"simple|simpler|again|still|told|said|asked|wrong|bullets?|list|table|translate|less|reading)\b"
+    r"|كتير|طويل|مختصر|اختصر|جملة|جمل|كل ملف|تاني|قلت|قولت|ملخص|لخص|بسط|ابسط",
+    re.I,
+)
+
+
+def has_refine_cue(q: str) -> bool:
+    """Message sounds like feedback/instructions about the previous answer ('too long', 'one sentence each')."""
+    return bool(_REFINE.search(q))
+
+
+_BACKREF = re.compile(r"\b(?:it|its|that|they|them|he|she)\b|\b(?:عنه|عنها|ذلك)\b", re.I)
+
+
+def refers_back(q: str) -> bool:
+    """Message points at the previous answer ('why is that important?'), not at the documents."""
+    return bool(_BACKREF.search(q))
+
+
+_ANSWER_REQ = re.compile(
+    r"^(?:now |ok |then |please )*(?:answer|solve|reply to|respond to)(?: all| each| every| the)?(?: of)?"
+    r"(?: them| these| those| it| questions?)?\W*$"
+    r"|^(?:جاوب|اجب|حل)(?: عليهم| عنهم| عليها| عنها| كلهم| الاسئلة| الأسئلة)?\W*$",
+    re.I,
+)
+
+
+def is_answer_request(q: str) -> bool:
+    """'now answer them' after the assistant listed questions (e.g. a quiz)."""
+    return bool(_ANSWER_REQ.match(q.strip()))

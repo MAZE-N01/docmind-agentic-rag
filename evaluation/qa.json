@@ -1,0 +1,13 @@
+[
+  {"question": "What is the model dimension d_model used in the base Transformer?", "keywords": ["512"]},
+  {"question": "What is the dimensionality of the inner feed-forward layer?", "keywords": ["2048"]},
+  {"question": "What BLEU score did the big Transformer get on WMT 2014 English-to-German?", "keywords": ["28.4"]},
+  {"question": "What BLEU score did the big Transformer get on WMT 2014 English-to-French?", "keywords": ["41.8"]},
+  {"question": "Which optimizer was used to train the models?", "keywords": ["adam"]},
+  {"question": "How many warmup steps were used in the learning rate schedule?", "keywords": ["4000"]},
+  {"question": "What kind of positional encoding does the paper use?", "keywords": ["sine", "sinusoid"]},
+  {"question": "What dropout rate was used for the base model?", "keywords": ["0.1"]},
+  {"question": "What GPUs were used for training?", "keywords": ["p100"]},
+  {"question": "What is the capital of France?", "unanswerable": true},
+  {"question": "Which GPUs were used to train GPT-4 according to the paper?", "unanswerable": true}
+]

@@ -1,0 +1,24 @@
+# secrets - never commit
+.env
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# app data (your private documents, index, chats, caches)
+chroma_db/
+mlruns/
+mlflow.db
+data/docs/*
+!data/docs/.gitkeep
+data/cache/
+data/chats.json
+
+# os / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
