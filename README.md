@@ -12,7 +12,7 @@ and says so clearly when it is *not* sure.
 ![ChromaDB](https://img.shields.io/badge/vector%20DB-ChromaDB-5A67D8)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)
 ![MLflow](https://img.shields.io/badge/tracking-MLflow-0194E2?logo=mlflow&logoColor=white)
-![CI](https://github.com/YOUR_USERNAME/docmind-agentic-rag/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/MAZE-N01/docmind-agentic-rag/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 <img src="docs/screenshots/chat.png" alt="DocMind chat" width="85%">
@@ -61,12 +61,6 @@ flowchart TD
     G --> OUT
 ```
 
-## 🖼️ Screenshots
-
-| Chat with citations | Source preview panel |
-|---|---|
-| <img src="docs/screenshots/chat.png" width="100%"> | <img src="docs/screenshots/preview.png" width="100%"> |
-
 ## 🛠️ Tech stack
 
 **Python** · **Streamlit** (UI) · **ChromaDB** (vector store) · **sentence-transformers** (`all-MiniLM-L6-v2`) ·
@@ -76,7 +70,7 @@ flowchart TD
 ## 🚀 Quick start
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/docmind-agentic-rag.git
+git clone https://github.com/MAZE-N01/docmind-agentic-rag.git
 cd docmind-agentic-rag
 
 python -m venv .venv
@@ -138,11 +132,12 @@ mlflow ui                                                # compare runs
 
 | Retrieval | Hit rate | Answer accuracy | Refusal accuracy | Avg latency |
 |---|---|---|---|---|
-| Dense only | _fill in_ | _fill in_ | _fill in_ | _fill in_ |
-| Hybrid (dense + BM25) | _fill in_ | _fill in_ | _fill in_ | _fill in_ |
+| Dense only | 88.9% (8/9) | 88.9% (8/9) | 100% (2/2) | 8.4 s |
+| Hybrid (dense + BM25) | 88.9% (8/9) | 88.9% (8/9) | 100% (2/2) | 7.3 s |
 
 > The benchmark is intentionally small (a few questions on the *Attention Is All You Need* paper), so treat
 > differences between runs as indicative, not conclusive. Contributions of larger test sets are welcome.
+> On the latest run both modes scored the same (the single miss was the same question in both), so hybrid search showed no measurable gain on this benchmark. It is kept because it adds no extra LLM calls and keyword matching helps with exact terms like numbers and acronyms.
 
 ## 🐳 Docker (API)
 
@@ -199,6 +194,6 @@ MIT — see [LICENSE](LICENSE).
 ## 👤 Author
 
 **Mazen Emad Fawzy** — AI Engineer · Cairo, Egypt
-[LinkedIn](https://www.linkedin.com/in/YOUR-LINKEDIN) · [GitHub](https://github.com/YOUR_USERNAME)
+[GitHub](https://github.com/MAZE-N01)
 
 ⭐ If you found this useful, consider starring the repo!
