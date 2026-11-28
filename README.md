@@ -193,7 +193,7 @@ MIT — see [LICENSE](LICENSE).
 
 ## 👤 Author
 
-**Mazen Emad Fawzy** — AI Engineer · Cairo, Egypt
+**Mazen Emad** — AI Engineer · Cairo, Egypt
 [GitHub](https://github.com/MAZE-N01)
 
 ⭐ If you found this useful, consider starring the repo!
