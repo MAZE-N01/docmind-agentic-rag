@@ -35,7 +35,7 @@ def test_answer_lang():
 
 def test_broad_detection():
     for q in ["what is the most important info about this pdf", "summarize the document",
-              "what is this pdf about", "what is all my pdfs about", "what is this about", "what do these documents cover", "ملخص الملف", "ايه اهم النقاط", "عن ايه الملف ده"]:
+              "what is this pdf about", "what is all my pdfs about", "what is my pdfs", "what are my files", "tell me about my documents", "what is this about", "what do these documents cover", "ملخص الملف", "ايه اهم النقاط", "عن ايه الملف ده"]:
         assert is_broad(q), q
     for q in ["what is a feed forward", "how many attention heads", "ما أهمية الانتباه"]:
         assert not is_broad(q), q
@@ -101,3 +101,48 @@ def test_library_questions():
         assert is_library_question(q), q
     for q in ["what is all my pdfs about", "what is a feed forward", "i have a question about the pdf"]:
         assert not is_library_question(q), q
+
+
+def test_refers_back():
+    from app.utils import refers_back
+    assert refers_back("why is that important") and refers_back("summarize it")
+    assert not refers_back("what is all my pdfs about") and not refers_back("what is this pdf about")
+
+
+def test_answer_requests():
+    from app.utils import is_answer_request
+    for q in ["now answer them", "answer", "answer all questions", "answer each of them", "جاوب عليهم"]:
+        assert is_answer_request(q), q
+    for q in ["what is the answer", "answer me this: what is attention", "how do i answer"]:
+        assert not is_answer_request(q), q
+
+
+def test_embedding_helpers():
+    from app.utils import collection_name, with_prefix
+    assert with_prefix("intfloat/multilingual-e5-small", "hello", "query") == "query: hello"
+    assert with_prefix("intfloat/multilingual-e5-small", "hello", "passage") == "passage: hello"
+    assert with_prefix("sentence-transformers/all-MiniLM-L6-v2", "hello", "query") == "hello"
+    assert collection_name("intfloat/multilingual-e5-small") == "docs_multilingual_e5_small"
+    assert collection_name("sentence-transformers/all-MiniLM-L6-v2") == "docs_all_minilm_l6_v2"
+
+
+def test_daily_limiter():
+    from app.utils import DailyLimiter
+    lim = DailyLimiter(2)
+    assert lim.allow("2026-01-01") and lim.allow("2026-01-01")
+    assert not lim.allow("2026-01-01")
+    assert lim.allow("2026-01-02")  # new day resets
+
+
+def test_specific_paper_questions_are_not_overviews():
+    from app.utils import is_broad
+    assert is_broad("what is this paper about") and is_broad("what does the pdf say?")
+    assert not is_broad("What does the paper say about quantum computing?")
+    assert not is_broad("what does the document contain about NAND gates")
+
+
+def test_normalize_numbers():
+    from app.utils import normalize_numbers
+    assert normalize_numbers("about 37 000 tokens") == "about 37000 tokens"
+    assert normalize_numbers("4\u202f000 steps and 25,000 tokens") == "4000 steps and 25000 tokens"
+    assert normalize_numbers("28.4 BLEU, 1 000 000") == "28.4 BLEU, 1000000"

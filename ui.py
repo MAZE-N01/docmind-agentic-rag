@@ -7,14 +7,27 @@ from pathlib import Path
 import pymupdf as fitz  # PyMuPDF
 import streamlit as st
 
+import os
+
+try:  # Streamlit Cloud secrets -> environment variables (must happen before app.config is imported)
+    for _k, _v in st.secrets.items():
+        if isinstance(_v, str):
+            os.environ.setdefault(_k, _v)
+except Exception:
+    pass
+
 from app import config
-from app.ingest import delete_document, index_documents
+from app.ingest import add_uploaded, delete_document, index_documents
+from app import chats as chatlib
+from app import embed
+from app.demo import allow_global, ensure_demo_docs
 from app.rag import ask, get_collection, has_arabic, overview
 
 st.set_page_config(page_title="DocMind", page_icon="📚", layout="wide")
 DOCS = Path(config.DOCS_DIR)
 CHATS_FILE = DOCS.parent / "chats.json"
 ALL = "All documents"
+DEMO = config.DEMO_MODE
 LANGS = ["Auto", "English", "العربية"]
 DEPTHS = ["Quick", "Balanced", "Thorough"]
 SIZES = {"Small": 14, "Medium": 16, "Large": 18}
@@ -32,7 +45,7 @@ SUGGESTIONS = [
 ss = st.session_state
 for key, default in (("dc", 0), ("s_lang", "Auto"), ("s_depth", "Balanced"), ("s_scope", ALL), ("s_guess", True),
                      ("s_trace", False), ("s_size", "Medium"), ("s_width", "Normal"), ("rail_open", True),
-                     ("preview", None)):
+                     ("preview", None), ("up", 0)):
     ss.setdefault(key, default)
 
 # ---------------- ChatGPT-style look ----------------
@@ -55,7 +68,7 @@ section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button {{padd
 section[data-testid="stSidebar"] [data-testid="stPopover"] [data-testid="stIconMaterial"] {{display: none;}}
 .side-h {{font-size: .78rem; color: #8e8e8e; margin: 1rem 0 .3rem .5rem;}}
 [data-testid="stSidebarCollapseButton"], [data-testid="stToolbar"], footer {{display: none !important;}}
-.block-container {{max-width: {CHAT_W}; padding-top: 2rem;}}
+.block-container {{max-width: {CHAT_W}; padding-top: 4.5rem;}}
 [data-testid="stChatInput"] {{border-radius: 28px; background: #212121; border: 1px solid #2f2f2f;}}
 [data-testid="stChatInput"]:focus-within {{border-color: #4a4a4a !important; box-shadow: none !important;}}
 [data-testid="stChatInput"] textarea {{background: transparent;}}
@@ -68,6 +81,8 @@ section[data-testid="stSidebar"] [data-testid="stPopover"] [data-testid="stIconM
 
 # ---------------- chats (saved to data/chats.json) ----------------
 def save_chats():
+    if DEMO:  # demo visitors never share or persist chats
+        return
     try:
         CHATS_FILE.parent.mkdir(parents=True, exist_ok=True)
         CHATS_FILE.write_text(json.dumps({"active": ss.active, "chats": ss.chats}, ensure_ascii=False), encoding="utf-8")
@@ -76,17 +91,11 @@ def save_chats():
 
 
 def new_chat():
-    cid = uuid.uuid4().hex[:8]
-    ss.chats[cid] = {"title": "New chat", "messages": [], "pinned": False}
-    ss.active = cid
+    ss.active = chatlib.new_chat(ss.chats)
 
 
 def delete_chat(cid):
-    ss.chats.pop(cid, None)
-    if cid == ss.active:
-        ss.active = next(reversed(ss.chats), None)
-        if ss.active is None:
-            new_chat()
+    ss.active = chatlib.delete_chat(ss.chats, ss.active, cid)
     save_chats()
 
 
@@ -96,7 +105,7 @@ def chat_md(c):
 
 if "chats" not in ss:
     try:
-        data = json.loads(CHATS_FILE.read_text(encoding="utf-8"))
+        data = {} if DEMO else json.loads(CHATS_FILE.read_text(encoding="utf-8"))
     except Exception:
         data = {}
     ss.chats, ss.active = data.get("chats", {}), data.get("active")
@@ -108,12 +117,26 @@ messages = chat["messages"]
 
 @st.cache_resource
 def _warmup():
-    """Load the embedding model in the background so the page opens instantly."""
-    threading.Thread(target=get_collection, daemon=True).start()
+    """Load the search models in the background so the page opens instantly."""
+    def _load():
+        get_collection()
+        embed.warm()
+    threading.Thread(target=_load, daemon=True).start()
     return True
 
 
 _warmup()
+
+
+@st.cache_resource(show_spinner="Preparing the demo (the first start takes a minute)…")
+def _demo_boot():
+    ensure_demo_docs()
+    index_documents()
+    return True
+
+
+if DEMO:
+    _demo_boot()
 
 if "toast" in ss:
     for text, icon in ss.pop("toast"):
@@ -177,21 +200,30 @@ def render_preview(pv: dict):
             st.caption(pv["text"])
 
 
-def add_files(files) -> list:
-    """Save files attached in the chat bar and index them. Returns toast messages."""
-    DOCS.mkdir(parents=True, exist_ok=True)
-    for f in files:
-        (DOCS / f.name).write_bytes(f.getbuffer())
+def upload_files(files) -> list:
+    """Save + index uploaded files (skips duplicates, replaces changed files). Returns toast messages."""
     with st.spinner("Indexing your files…"):
-        counts = index_documents()
-    toasts = [(f"Added {len(files)} file(s) · {sum(counts.values())} chunks indexed", "✅")]
-    weak = [n for n, c in counts.items() if c < 3]
-    if weak:
-        toasts.append(("Little or no readable text: " + ", ".join(weak), "⚠️"))
+        res = add_uploaded(files)
+    toasts = []
+    changed = res["new"] + res["replaced"]
+    if changed:
+        toasts.append((f"Added {len(res['new'])} new, updated {len(res['replaced'])} · "
+                       f"{sum(res['counts'].values())} chunks indexed", "✅"))
+        weak = [n for n, c in res["counts"].items() if c == 0]
+        if weak:
+            toasts.append(("No readable text (scanned?): " + ", ".join(weak), "⚠️"))
+    if res["same"]:
+        toasts.append(("Already in your library, skipped: " + ", ".join(res["same"]), "ℹ️"))
     return toasts
 
 
 docs = sorted(p.name for p in DOCS.glob("*") if p.suffix.lower() in {".pdf", ".txt", ".md"})
+
+if docs and not DEMO and "idx_checked" not in ss:  # e.g. after switching the embedding model
+    ss.idx_checked = True
+    if not get_collection().count():
+        with st.spinner("Building the search index (first run with these models)…"):
+            index_documents()
 
 
 # ---------------- Dialogs ----------------
@@ -229,6 +261,40 @@ def settings_dialog():
         st.rerun()
 
 
+@st.dialog("Upload files")
+def upload_dialog():
+    files = st.file_uploader("Drag and drop PDF / TXT / MD files here", type=["pdf", "txt", "md"],
+                             accept_multiple_files=True, key=f"upl{ss.up}")
+    if st.button("Add to library", disabled=not files):
+        ss.toast = upload_files(files)
+        ss.up += 1
+        st.rerun()
+
+
+@st.dialog("Chat options")
+def chat_menu(cid):
+    c = ss.chats.get(cid)
+    if c is None:
+        st.caption("This chat no longer exists.")
+        return
+    st.caption(c["title"])
+    if st.button("Unpin" if c.get("pinned") else "Pin", key=f"dpin_{cid}", icon=":material/push_pin:"):
+        c["pinned"] = not c.get("pinned")
+        save_chats()
+        st.rerun()
+    new_name = st.text_input("Rename", c["title"], key=f"drn_{cid}")
+    if st.button("Save name", key=f"dsv_{cid}", icon=":material/edit:"):
+        c["title"] = new_name.strip()[:60] or c["title"]
+        save_chats()
+        st.rerun()
+    st.download_button("Download chat", chat_md(c), file_name="docmind_chat.md", key=f"ddl_{cid}",
+                       icon=":material/download:")
+    if st.button("Delete chat", key=f"drm_{cid}", icon=":material/delete:"):
+        delete_chat(cid)
+        ss.preview = None
+        st.rerun()
+
+
 # ---------------- Sidebar ----------------
 def lbl(text: str) -> str:
     return text if OPEN else ""
@@ -251,7 +317,9 @@ with st.sidebar:
             save_chats()
         ss.preview = None
         st.rerun()
-    if st.button(lbl("Manage files"), icon=":material/folder_open:", help="Delete files", key="b_files"):
+    if not DEMO and st.button(lbl("Upload files"), icon=":material/upload_file:", help="Upload files (drag and drop)", key="b_up"):
+        upload_dialog()
+    if not DEMO and st.button(lbl("Manage files"), icon=":material/folder_open:", help="Delete files", key="b_files"):
         files_dialog()
     if st.button(lbl("Settings"), icon=":material/tune:", help="Settings", key="b_set"):
         settings_dialog()
@@ -263,26 +331,13 @@ with st.sidebar:
                         type="primary" if cid == ss.active else "secondary") and cid != ss.active:
                 old = ss.active
                 ss.active = cid
-                if not ss.chats[old]["messages"]:
+                if old in ss.chats and not ss.chats[old]["messages"]:
                     ss.chats.pop(old)
                 ss.preview = None
                 save_chats()
                 st.rerun()
-            with b.popover("⋯"):
-                if st.button("Unpin" if c.get("pinned") else "Pin", key=f"pin_{cid}", icon=":material/push_pin:"):
-                    c["pinned"] = not c.get("pinned")
-                    save_chats()
-                    st.rerun()
-                new_name = st.text_input("Rename", c["title"], key=f"rn_{cid}", label_visibility="collapsed")
-                if st.button("Save name", key=f"sv_{cid}", icon=":material/edit:"):
-                    c["title"] = new_name.strip()[:60] or c["title"]
-                    save_chats()
-                    st.rerun()
-                st.download_button("Download", chat_md(c), file_name="docmind_chat.md", key=f"dl_{cid}",
-                                   icon=":material/download:")
-                if st.button("Delete", key=f"rm_{cid}", icon=":material/delete:"):
-                    delete_chat(cid)
-                    st.rerun()
+            if b.button("", icon=":material/more_horiz:", key=f"m_{cid}", help="Chat options"):
+                chat_menu(cid)
 
         shown = [(cid, c) for cid, c in reversed(list(ss.chats.items())) if c["messages"] or cid == ss.active]
         pinned = [x for x in shown if x[1].get("pinned")]
@@ -297,9 +352,29 @@ with st.sidebar:
         if docs:
             st.markdown("<div class='side-h'>Library</div>", unsafe_allow_html=True)
             for n in docs:
-                if st.button(n[:30], icon=":material/description:", key=f"f_{n}", help=f"Preview {n}"):
+                a, b = st.columns([6, 1])
+                if a.button(n[:30], icon=":material/description:", key=f"f_{n}", help=f"Preview {n}"):
                     ss.preview = {"source": n, "page": 1, "text": ""}
                     st.rerun()
+                if not DEMO and b.button("", icon=":material/delete:", key=f"fd_{n}", help=f"Delete {n}"):
+                    ss.confirm_del = n
+                    st.rerun()
+                if ss.get("confirm_del") == n:
+                    st.caption(f"Delete {n[:24]}?")
+                    y, c = st.columns(2)
+                    if y.button("Delete", key=f"fy_{n}"):
+                        delete_document(n)
+                        ss.confirm_del = None
+                        if ss.preview and ss.preview["source"] == n:
+                            ss.preview = None
+                        if ss.s_scope == n:
+                            ss.s_scope = ALL
+                        ss.pop("ov", None)
+                        ss.toast = [(f"Deleted {n}", "🗑️")]
+                        st.rerun()
+                    if c.button("Cancel", key=f"fc_{n}"):
+                        ss.confirm_del = None
+                        st.rerun()
 
 lang = {"Auto": "auto", "English": "en", "العربية": "ar"}[ss.s_lang]
 k = {"Quick": 2, "Balanced": 4, "Thorough": 6}[ss.s_depth]
@@ -309,6 +384,8 @@ source = ss.s_scope if ss.s_scope in docs else None
 
 # ---------------- Chat input (the + attaches files) ----------------
 def chat_box():
+    if DEMO:  # no uploads in the public demo
+        return st.chat_input("Ask anything about the sample documents", key="chat_in")
     try:
         return st.chat_input("Ask anything about your documents", accept_file="multiple",
                              file_type=["pdf", "txt", "md"], key="chat_in")
@@ -333,13 +410,11 @@ if prompt:
     text = getattr(prompt, "text", prompt) or ""
     files = list(getattr(prompt, "files", []) or [])
     if files:
-        toasts = add_files(files)
-        if text:
-            for t, i in toasts:
-                st.toast(t, icon=i)
-        else:
-            ss.toast = toasts
-            st.rerun()
+        ss.toast = upload_files(files)
+        if text:  # answer after the rerun: the library is refreshed and the question targets the new file
+            ss.pending = text
+            ss.scope_once = [f.name for f in files]
+        st.rerun()
     q = text or None
 elif "pending" in ss:
     q = ss.pop("pending")
@@ -351,6 +426,9 @@ else:
     chat_col, side_col = st.container(), None
 
 with chat_col:
+    if DEMO:
+        st.caption(f"🧪 Live demo with sample documents · {config.DEMO_SESSION_LIMIT} questions per session · "
+                   "[run it locally](https://github.com/MAZE-N01/docmind-agentic-rag) with your own files")
     if source:
         st.caption(f"🔎 Searching only in {source}")
     for i, m in enumerate(messages):
@@ -360,6 +438,9 @@ with chat_col:
                 show_extras(m, i)
 
     if q:
+        was_empty = not messages
+        scope_once = ss.pop("scope_once", None)
+        q_source = scope_once[0] if scope_once and len(scope_once) == 1 else source
         history = [{"role": m["role"], "content": m["content"], "sources": m.get("sources", []),
                     "mode": (m.get("trace") or [{}])[0].get("mode")} for m in messages[-4:]]
         messages.append({"role": "user", "content": q})
@@ -371,7 +452,13 @@ with chat_col:
             status = st.empty()
             status.caption("⏳ Thinking…")
             try:
-                r = ask(q, k, lang, history, source, allow_guess, on_status=lambda msg: status.caption("⏳ " + msg))
+                if DEMO and (ss.get("q_count", 0) >= config.DEMO_SESSION_LIMIT or not allow_global()):
+                    r = {"answer": "You've reached the demo limit for now. To keep going, run DocMind locally with "
+                                   "your own files and API key (about 5 minutes, see the README).",
+                         "sources": [], "trace": [], "refused": False, "low_confidence": False}
+                else:
+                    ss.q_count = ss.get("q_count", 0) + 1
+                    r = ask(q, k, lang, history, q_source, allow_guess, on_status=lambda msg: status.caption("⏳ " + msg))
             except Exception as e:
                 r = {"answer": f"Error: {e}", "sources": [], "trace": [], "refused": False, "low_confidence": False}
             status.empty()
@@ -381,6 +468,8 @@ with chat_col:
                          "trace": r["trace"], "refused": r.get("refused", False),
                          "low_confidence": r.get("low_confidence", False)})
         save_chats()
+        if was_empty:  # redraw in chat layout: greeting and suggestions gone, input bar at the bottom
+            st.rerun()
 
 if side_col is not None:
     with side_col:

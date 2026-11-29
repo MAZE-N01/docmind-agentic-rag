@@ -8,12 +8,14 @@ import time
 import mlflow
 
 from app import config
-from app.rag import ask, retrieve
+from app.ingest import index_documents
+from app.rag import ask, get_collection, retrieve, to_search_query
+from app.utils import normalize_numbers
 
 
 def has_any(text: str, keywords: list[str]) -> bool:
-    t = text.lower()
-    return any(k.lower() in t for k in keywords)
+    t = normalize_numbers(text).lower()
+    return any(normalize_numbers(k).lower() in t for k in keywords)
 
 
 def main():
@@ -21,6 +23,10 @@ def main():
     p.add_argument("--k", type=int, default=config.TOP_K)
     p.add_argument("--qa", default="evaluation/qa.json")
     args = p.parse_args()
+
+    if not get_collection().count():  # e.g. first run with a different embedding model
+        print("Building the index...")
+        index_documents()
 
     with open(args.qa, encoding="utf-8") as f:
         qa = json.load(f)
@@ -35,13 +41,13 @@ def main():
 
         if item.get("unanswerable"):
             n_unans += 1
-            ok = "don't know" in res["answer"].lower()
+            ok = bool(res.get("refused"))
             refused += ok
             rows.append({"q": item["question"], "refused_correctly": ok, "answer": res["answer"]})
         else:
             n_ans += 1
-            chunks = retrieve(item["question"], args.k)
-            hit = any(has_any(c["text"], item["keywords"]) for c in chunks)
+            chunks = retrieve(to_search_query(item["question"]), args.k)  # same query translation the app does
+            hit = any(has_any(c["text"], item.get("retrieval_keywords", item["keywords"])) for c in chunks)
             ok = has_any(res["answer"], item["keywords"])
             hits += hit
             correct += ok
@@ -56,10 +62,11 @@ def main():
     }
 
     mlflow.set_experiment("docmind-rag")
-    with mlflow.start_run(run_name=f"k={args.k}-hybrid={int(config.HYBRID)}"):
+    with mlflow.start_run(run_name=f"k={args.k}-hybrid={int(config.HYBRID)}-rerank={int(config.RERANK)}"):
         mlflow.log_params({"k": args.k, "chunk_size": config.CHUNK_SIZE,
                            "chunk_overlap": config.CHUNK_OVERLAP, "llm": config.LLM_MODEL,
-                           "embedder": config.EMBED_MODEL, "max_retries": config.MAX_RETRIES, "hybrid": config.HYBRID})
+                           "embedder": config.EMBED_MODEL, "max_retries": config.MAX_RETRIES, "hybrid": config.HYBRID, "rerank": config.RERANK,
+                           "answer_model": config.ANSWER_MODEL or config.LLM_MODEL})
         mlflow.log_metrics(metrics)
         mlflow.log_dict(rows, "results.json")
 
