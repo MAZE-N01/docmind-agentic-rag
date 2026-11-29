@@ -12,12 +12,11 @@ from functools import lru_cache
 from pathlib import Path
 
 import chromadb
-from chromadb.utils import embedding_functions
-from openai import OpenAI
+from openai import OpenAI, RateLimitError
 from rank_bm25 import BM25Okapi
 
-from . import config
-from .utils import (answer_lang, clean_question, extract_json, has_arabic, is_broad,  # noqa: F401
+from . import config, embed
+from .utils import (answer_lang, collection_name, clean_question, extract_json, has_arabic, is_broad,  # noqa: F401
                     has_refine_cue, is_answer_request, is_lang_only, is_library_question, is_rewrite, is_smalltalk, needs_followup, refers_back, rrf, sample_evenly,
                     strip_latex, tokenize, wants_detail)
 
@@ -62,10 +61,9 @@ _ABOUT_DOCS = re.compile(r"\b(?:pdfs?|files?|documents?|docs)\b|ملف|ملفا�
 @lru_cache(maxsize=1)
 def _make_collection():
     client = chromadb.PersistentClient(path=config.CHROMA_DIR)
-    ef = embedding_functions.SentenceTransformerEmbeddingFunction(model_name=config.EMBED_MODEL)
-    return client.get_or_create_collection(
-        "docs", embedding_function=ef, metadata={"hnsw:space": "cosine"}
-    )
+    # one collection per embedding model; vectors are computed by app/embed.py, not by Chroma
+    return client.get_or_create_collection(collection_name(config.EMBED_MODEL), embedding_function=None,
+                                           metadata={"hnsw:space": "cosine"})
 
 
 def get_collection():
@@ -82,12 +80,18 @@ def _client():
 def llm(system: str, user: str, temperature: float = 0.0, model: str | None = None) -> str:
     model = model or config.LLM_MODEL
     extra = {"reasoning_effort": "low"} if "gpt-oss" in model else {}
-    resp = _client().chat.completions.create(
-        model=model,
-        temperature=temperature,
-        extra_body=extra,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-    )
+    try:
+        resp = _client().chat.completions.create(
+            model=model,
+            temperature=temperature,
+            extra_body=extra,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+        )
+    except RateLimitError:
+        if config.MODEL_FALLBACK and model != config.LLM_MODEL:  # e.g. daily token limit of the big model
+            print(f"[rate limit] {model} is rate-limited, falling back to {config.LLM_MODEL}")
+            return llm(system, user, temperature, model=config.LLM_MODEL)
+        raise
     return (resp.choices[0].message.content or "").strip()
 
 
@@ -103,8 +107,16 @@ def _all_chunks(source: str | None = None) -> list[dict]:
     return items
 
 
+_VERSION = [0]
+
+
+def bump_index() -> None:
+    """Call after the index changes so the keyword index is rebuilt."""
+    _VERSION[0] += 1
+
+
 @lru_cache(maxsize=8)
-def _bm25(source: str | None, count: int):
+def _bm25(source: str | None, count: int, version: int = 0):
     """count is part of the cache key so the index refreshes after new uploads."""
     chunks = _all_chunks(source)
     if not chunks:
@@ -113,24 +125,30 @@ def _bm25(source: str | None, count: int):
 
 
 def retrieve(queries, k: int | None = None, source: str | None = None) -> list[dict]:
-    """Hybrid search over ALL indexed documents (or one, via `source`)."""
+    """Hybrid search (dense + BM25, fused with RRF), then an optional cross-encoder rerank."""
     queries = [queries] if isinstance(queries, str) else list(queries)
     k = k or config.TOP_K
     col = get_collection()
-    chunks, bm = _bm25(source, col.count())
+    chunks, bm = _bm25(source, col.count(), _VERSION[0])
     if not chunks:
         return []
-    n = min(k * 3, len(chunks))
+    n = min(max(k * 3, 12), len(chunks))
+    where = {"source": source} if source else None
     rankings = []
     for q in queries:
-        res = col.query(query_texts=[q], n_results=n, where={"source": source} if source else None)
+        res = col.query(query_embeddings=[embed.embed_query(q)], n_results=n, where=where)
         rankings.append(res["ids"][0])
         if config.HYBRID and bm is not None:
             scores = bm.get_scores(tokenize(q))
             order = sorted(range(len(chunks)), key=lambda i: scores[i], reverse=True)[:n]
             rankings.append([chunks[i]["id"] for i in order if scores[i] > 0])
     by_id = {c["id"]: c for c in chunks}
-    return [by_id[i] for i in rrf(rankings)[:k] if i in by_id]
+    ids = [i for i in rrf(rankings) if i in by_id]
+    if config.RERANK and len(ids) > 1:
+        cand = ids[:max(k * 3, 12)]
+        scores = embed.rerank(queries[0], [by_id[i]["text"] for i in cand])
+        ids = [i for _, i in sorted(zip(scores, cand), key=lambda t: t[0], reverse=True)]
+    return [by_id[i] for i in ids[:k]]
 
 
 def _context(chunks: list[dict]) -> str:
@@ -252,7 +270,7 @@ def _answer(ask_text: str, chunks: list[dict], al: str, trace: list, broad: bool
         answer = strip_latex(llm(
             system,
             f"Context:\n{_context(chunks)}\n\nQuestion: {ask_text}",
-            model=config.ARABIC_MODEL if al == "ar" else None,
+            model=(config.ARABIC_MODEL or config.ANSWER_MODEL) if al == "ar" else config.ANSWER_MODEL,
         ))
     if not chunks or _is_idk(answer):
         return _fallback(ask_text, al, trace, allow_guess, history)
@@ -278,7 +296,7 @@ def library_status() -> dict[str, int]:
 def _library_answer(al: str) -> dict:
     """'How many files do I have?' -> answered straight from the index, no LLM."""
     status = library_status()
-    weak = [n for n, c in status.items() if c < 3]
+    weak = [n for n, c in status.items() if c == 0]
     total = sum(status.values())
     if not status:
         text = "لا توجد ملفات بعد." if al == "ar" else "No files yet. Upload some in the sidebar."
@@ -329,7 +347,7 @@ def _broad(ask_text: str, al: str, source: str | None, allow_guess: bool, detail
             summaries = list(pool.map(_safe_overview, shown))
         parts, sources = [], []
         for i, (n, summ) in enumerate(zip(shown, summaries), 1):
-            if not summ or len(by_doc[n]) < 3:
+            if not summ:
                 summ = (summ + " " if summ else "") + "(very little readable text found: it may be scanned or image-based)"
             else:
                 summ = _first_sentence(summ)

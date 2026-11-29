@@ -18,9 +18,9 @@ _FILLER = re.compile(
 _BROAD = re.compile(
     r"summar|overview|tl;?dr|main (?:point|idea|topic|contribution|takeaway)s?"
     r"|key (?:point|idea|takeaway|finding)s?|most important"
-    r"|what(?:'s| is| does) (?:this|the) (?:pdf|document|paper|file|doc|book|article|text)"
+    r"|what(?:'s| is| does) (?:this|the) (?:pdf|document|paper|file|doc|book|article|text)(?: about| say| cover| contain)?\W*$"
     r"|(?:about|explain|describe) (?:this|the) (?:pdf|document|paper|file|doc|book|article|text)"
-    r"|\b(?:all|each|every|my|these|the)\b (?:of )?(?:my |the |these )?(?:pdfs?|files?|documents?|docs)\b.{0,15}\b(?:about|cover|topics?)"
+    r"|\b(?:all|each|every|my|these|the)\b (?:of )?(?:my |the |these )?(?:pdfs?|files?|documents?|docs)\b.{0,15}\b(?:about|cover|topics?)\W*$"
     r"|\bwhat(?:'s| is) this about\b"
     r"|\bwhat(?:'s| is| are)? (?:in |inside )?(?:my|these|our|the) (?:pdfs?|files?|documents?|docs)\b"
     r"|\b(?:about|explain|describe) (?:all )?(?:my|these|our|the|this) (?:pdfs?|files?|documents?|docs)\b"
@@ -237,3 +237,42 @@ _ANSWER_REQ = re.compile(
 def is_answer_request(q: str) -> bool:
     """'now answer them' after the assistant listed questions (e.g. a quiz)."""
     return bool(_ANSWER_REQ.match(q.strip()))
+
+
+import threading  # noqa: E402
+from datetime import date  # noqa: E402
+
+
+def with_prefix(model: str, text: str, kind: str) -> str:
+    """E5 embedding models expect 'query: ' / 'passage: ' prefixes; other models need none."""
+    if "e5" in model.lower():
+        return ("query: " if kind == "query" else "passage: ") + text
+    return text
+
+
+def collection_name(model: str) -> str:
+    """One vector collection per embedding model, so switching models never clashes with an old index."""
+    return "docs_" + re.sub(r"\W+", "_", model.split("/")[-1].lower()).strip("_")
+
+
+class DailyLimiter:
+    """Allow at most `limit` calls per calendar day (used by the public demo)."""
+
+    def __init__(self, limit: int):
+        self.limit, self.day, self.n = limit, None, 0
+        self._lock = threading.Lock()
+
+    def allow(self, today: str | None = None) -> bool:
+        today = today or date.today().isoformat()
+        with self._lock:
+            if self.day != today:
+                self.day, self.n = today, 0
+            if self.n >= self.limit:
+                return False
+            self.n += 1
+            return True
+
+
+def normalize_numbers(text: str) -> str:
+    """'37 000' / '37,000' (also thin or no-break spaces) -> '37000', so keyword checks ignore thousands separators."""
+    return re.sub(r"(?<=\d)[ \u00a0\u202f\u2009,](?=\d{3}\b)", "", text)

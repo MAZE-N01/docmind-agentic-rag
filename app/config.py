@@ -3,19 +3,32 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# --- LLM (any OpenAI-compatible API) ---
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
-LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
+LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")            # routing, rewriting, summaries
+ANSWER_MODEL = os.getenv("ANSWER_MODEL", "") or None                 # optional stronger model for final answers
+ARABIC_MODEL = os.getenv("ARABIC_MODEL", "") or None                 # optional model for Arabic answers
 
-EMBED_MODEL = os.getenv("EMBED_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
+# --- retrieval models ---
+EMBED_MODEL = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-small")
+RERANK = os.getenv("RERANK", "1") == "1"                             # cross-encoder reranking
+RERANK_MODEL = os.getenv("RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
+HYBRID = os.getenv("HYBRID", "1") == "1"                             # BM25 + dense retrieval
+
+# --- data ---
 CHROMA_DIR = os.getenv("CHROMA_DIR", "chroma_db")
 DOCS_DIR = os.getenv("DOCS_DIR", "data/docs")
+CACHE_DIR = os.getenv("CACHE_DIR", "data/cache")                     # cached document overviews
 
-CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "200"))      # words per chunk
+CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "200"))                     # words per chunk
 CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "40"))
 TOP_K = int(os.getenv("TOP_K", "4"))
-MAX_RETRIES = int(os.getenv("MAX_RETRIES", "1"))      # query-rewrite retries
+MAX_RETRIES = int(os.getenv("MAX_RETRIES", "1"))                     # query-expansion retries
 
-HYBRID = os.getenv("HYBRID", "1") == "1"              # BM25 + dense retrieval
-CACHE_DIR = os.getenv("CACHE_DIR", "data/cache")      # cached document overviews
-ARABIC_MODEL = os.getenv("ARABIC_MODEL", "") or None   # optional: separate model for Arabic answers
+# --- public demo mode (see docs/DEPLOY.md) ---
+DEMO_MODE = os.getenv("DEMO_MODE", "0") == "1"
+DEMO_SESSION_LIMIT = int(os.getenv("DEMO_SESSION_LIMIT", "15"))      # questions per visitor session
+DEMO_DAILY_LIMIT = int(os.getenv("DEMO_DAILY_LIMIT", "300"))         # questions per day, all visitors
+
+MODEL_FALLBACK = os.getenv("MODEL_FALLBACK", "1") == "1"       # use LLM_MODEL if another model is rate-limited

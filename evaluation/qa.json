@@ -1,13 +1,377 @@
 [
-  {"question": "What is the model dimension d_model used in the base Transformer?", "keywords": ["512"]},
-  {"question": "What is the dimensionality of the inner feed-forward layer?", "keywords": ["2048"]},
-  {"question": "What BLEU score did the big Transformer get on WMT 2014 English-to-German?", "keywords": ["28.4"]},
-  {"question": "What BLEU score did the big Transformer get on WMT 2014 English-to-French?", "keywords": ["41.8"]},
-  {"question": "Which optimizer was used to train the models?", "keywords": ["adam"]},
-  {"question": "How many warmup steps were used in the learning rate schedule?", "keywords": ["4000"]},
-  {"question": "What kind of positional encoding does the paper use?", "keywords": ["sine", "sinusoid"]},
-  {"question": "What dropout rate was used for the base model?", "keywords": ["0.1"]},
-  {"question": "What GPUs were used for training?", "keywords": ["p100"]},
-  {"question": "What is the capital of France?", "unanswerable": true},
-  {"question": "Which GPUs were used to train GPT-4 according to the paper?", "unanswerable": true}
+ {
+  "question": "How many identical layers does the encoder of the base Transformer have?",
+  "keywords": [
+   "6",
+   "six"
+  ],
+  "retrieval_keywords": [
+   "n = 6",
+   "n=6",
+   "6 identical"
+  ]
+ },
+ {
+  "question": "How many parallel attention heads does the base model use?",
+  "keywords": [
+   "8",
+   "eight"
+  ],
+  "retrieval_keywords": [
+   "h = 8",
+   "h=8",
+   "8 parallel"
+  ]
+ },
+ {
+  "question": "What is the model dimension d_model used in the base Transformer?",
+  "keywords": [
+   "512"
+  ],
+  "retrieval_keywords": [
+   "512"
+  ]
+ },
+ {
+  "question": "What is the dimensionality of the inner feed-forward layer?",
+  "keywords": [
+   "2048"
+  ],
+  "retrieval_keywords": [
+   "2048"
+  ]
+ },
+ {
+  "question": "What are the key and value dimensions per attention head in the base model?",
+  "keywords": [
+   "64"
+  ],
+  "retrieval_keywords": [
+   "= 64"
+  ]
+ },
+ {
+  "question": "What BLEU score did the big Transformer get on WMT 2014 English-to-German?",
+  "keywords": [
+   "28.4"
+  ],
+  "retrieval_keywords": [
+   "28.4"
+  ]
+ },
+ {
+  "question": "What BLEU score did the big Transformer get on WMT 2014 English-to-French?",
+  "keywords": [
+   "41.8",
+   "41.0"
+  ],
+  "retrieval_keywords": [
+   "41.8",
+   "41.0"
+  ]
+ },
+ {
+  "question": "Which optimizer was used to train the models?",
+  "keywords": [
+   "adam"
+  ],
+  "retrieval_keywords": [
+   "adam"
+  ]
+ },
+ {
+  "question": "What values of beta1 and beta2 were used for the optimizer?",
+  "keywords": [
+   "0.98"
+  ],
+  "retrieval_keywords": [
+   "0.98"
+  ]
+ },
+ {
+  "question": "How many warmup steps were used in the learning rate schedule?",
+  "keywords": [
+   "4000"
+  ],
+  "retrieval_keywords": [
+   "4000"
+  ]
+ },
+ {
+  "question": "What kind of positional encoding does the paper use?",
+  "keywords": [
+   "sine",
+   "sinusoid"
+  ],
+  "retrieval_keywords": [
+   "sine"
+  ]
+ },
+ {
+  "question": "What dropout rate was used for the base model?",
+  "keywords": [
+   "0.1"
+  ],
+  "retrieval_keywords": [
+   "0.1"
+  ]
+ },
+ {
+  "question": "What value of label smoothing was used during training?",
+  "keywords": [
+   "0.1"
+  ],
+  "retrieval_keywords": [
+   "label smoothing"
+  ]
+ },
+ {
+  "question": "What GPUs were used for training?",
+  "keywords": [
+   "p100"
+  ],
+  "retrieval_keywords": [
+   "p100"
+  ]
+ },
+ {
+  "question": "How many GPUs were used for training?",
+  "keywords": [
+   "8",
+   "eight"
+  ],
+  "retrieval_keywords": [
+   "nvidia p100"
+  ]
+ },
+ {
+  "question": "How long did it take to train the base models?",
+  "keywords": [
+   "12 hours",
+   "12"
+  ],
+  "retrieval_keywords": [
+   "12 hours"
+  ]
+ },
+ {
+  "question": "How long were the big models trained?",
+  "keywords": [
+   "3.5"
+  ],
+  "retrieval_keywords": [
+   "3.5 days"
+  ]
+ },
+ {
+  "question": "Why are the dot products scaled by one over the square root of d_k?",
+  "keywords": [
+   "gradient"
+  ],
+  "retrieval_keywords": [
+   "small gradients"
+  ]
+ },
+ {
+  "question": "How many sentence pairs are in the WMT 2014 English-German training set?",
+  "keywords": [
+   "4.5"
+  ],
+  "retrieval_keywords": [
+   "4.5 million"
+  ]
+ },
+ {
+  "question": "How many sentences are in the WMT 2014 English-French training set?",
+  "keywords": [
+   "36"
+  ],
+  "retrieval_keywords": [
+   "36m",
+   "36 m"
+  ]
+ },
+ {
+  "question": "What vocabulary size does the shared source-target byte-pair encoding have?",
+  "keywords": [
+   "37000",
+   "37,000"
+  ],
+  "retrieval_keywords": [
+   "37000",
+   "37,000"
+  ]
+ },
+ {
+  "question": "What beam size was used when generating translations?",
+  "keywords": [
+   "4",
+   "four"
+  ],
+  "retrieval_keywords": [
+   "beam size of 4"
+  ]
+ },
+ {
+  "question": "Which dataset was used for English constituency parsing?",
+  "keywords": [
+   "penn treebank",
+   "wsj",
+   "wall street journal"
+  ],
+  "retrieval_keywords": [
+   "penn treebank"
+  ]
+ },
+ {
+  "question": "What F1 score did the 4-layer Transformer reach on the WSJ test set in the semi-supervised setting?",
+  "keywords": [
+   "92.7"
+  ],
+  "retrieval_keywords": [
+   "92.7"
+  ]
+ },
+ {
+  "question": "What is the maximum path length between two positions in a self-attention layer?",
+  "keywords": [
+   "o(1)",
+   "constant"
+  ],
+  "retrieval_keywords": [
+   "o(1)"
+  ]
+ },
+ {
+  "question": "Why is the decoder self-attention masked?",
+  "keywords": [
+   "subsequent",
+   "future"
+  ],
+  "retrieval_keywords": [
+   "subsequent positions"
+  ]
+ },
+ {
+  "question": "Who is the first author of the paper?",
+  "keywords": [
+   "vaswani"
+  ],
+  "retrieval_keywords": [
+   "vaswani"
+  ]
+ },
+ {
+  "question": "Which company are the authors affiliated with?",
+  "keywords": [
+   "google"
+  ],
+  "retrieval_keywords": [
+   "google"
+  ]
+ },
+ {
+  "question": "Which test set was used to report the English-to-German BLEU score?",
+  "keywords": [
+   "newstest2014"
+  ],
+  "retrieval_keywords": [
+   "newstest2014"
+  ]
+ },
+ {
+  "question": "What are the two most commonly used attention functions?",
+  "keywords": [
+   "additive",
+   "dot-product"
+  ],
+  "retrieval_keywords": [
+   "additive attention"
+  ]
+ },
+ {
+  "question": "How many source tokens did each training batch contain approximately?",
+  "keywords": [
+   "25000",
+   "25,000"
+  ],
+  "retrieval_keywords": [
+   "25000"
+  ]
+ },
+ {
+  "question": "Did learned positional embeddings perform differently from the sinusoidal ones?",
+  "keywords": [
+   "identical",
+   "similar",
+   "same"
+  ],
+  "retrieval_keywords": [
+   "learned positional embeddings"
+  ]
+ },
+ {
+  "question": "كم عدد رؤوس الانتباه في النموذج الأساسي؟",
+  "keywords": [
+   "8",
+   "٨",
+   "ثماني"
+  ],
+  "retrieval_keywords": [
+   "h = 8",
+   "h=8",
+   "8 parallel"
+  ]
+ },
+ {
+  "question": "ما هو المحسّن المستخدم لتدريب النماذج؟",
+  "keywords": [
+   "adam",
+   "آدم"
+  ],
+  "retrieval_keywords": [
+   "adam"
+  ]
+ },
+ {
+  "question": "كم ساعة استغرق تدريب النماذج الأساسية؟",
+  "keywords": [
+   "12"
+  ],
+  "retrieval_keywords": [
+   "12 hours"
+  ]
+ },
+ {
+  "question": "What is the capital of France?",
+  "unanswerable": true
+ },
+ {
+  "question": "Which GPUs were used to train GPT-4 according to the paper?",
+  "unanswerable": true
+ },
+ {
+  "question": "What accuracy did the Transformer achieve on ImageNet?",
+  "unanswerable": true
+ },
+ {
+  "question": "Who won the 2018 World Cup?",
+  "unanswerable": true
+ },
+ {
+  "question": "What does the paper say about quantum computing?",
+  "unanswerable": true
+ },
+ {
+  "question": "What is the price of one NVIDIA P100 GPU according to the paper?",
+  "unanswerable": true
+ },
+ {
+  "question": "Which BERT model size did the authors fine-tune?",
+  "unanswerable": true
+ },
+ {
+  "question": "ما هي عاصمة اليابان؟",
+  "unanswerable": true
+ }
 ]
