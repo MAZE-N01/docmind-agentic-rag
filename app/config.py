@@ -30,5 +30,10 @@ MAX_RETRIES = int(os.getenv("MAX_RETRIES", "1"))                     # query-exp
 DEMO_MODE = os.getenv("DEMO_MODE", "0") == "1"
 DEMO_SESSION_LIMIT = int(os.getenv("DEMO_SESSION_LIMIT", "15"))      # questions per visitor session
 DEMO_DAILY_LIMIT = int(os.getenv("DEMO_DAILY_LIMIT", "300"))         # questions per day, all visitors
+DEMO_VISITOR_LIMIT = int(os.getenv("DEMO_VISITOR_LIMIT", "40"))      # questions per day per visitor IP (a page refresh cannot reset it)
 
-MODEL_FALLBACK = os.getenv("MODEL_FALLBACK", "1") == "1"       # use LLM_MODEL if another model is rate-limited
+# --- REST API (app/main.py) ---
+API_KEY = os.getenv("API_KEY", "")                                   # if set, clients must send it as the X-API-Key header
+API_DAILY_LIMIT = int(os.getenv("API_DAILY_LIMIT", "0"))             # questions per day for the API (0 = unlimited)
+
+MODEL_FALLBACK = os.getenv("MODEL_FALLBACK", "1") == "1"             # use LLM_MODEL if another model is rate-limited

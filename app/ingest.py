@@ -22,7 +22,7 @@ def index_documents(only: list[str] | None = None) -> dict[str, int]:
     from .rag import bump_index, get_collection
 
     ids, docs, metas, counts = [], [], [], {}
-    for path in sorted(Path(config.DOCS_DIR).glob("**/*")):
+    for path in sorted(Path(config.DOCS_DIR).glob("*")):  # same (non-recursive) view as the library list in the UI
         if path.suffix.lower() not in {".pdf", ".txt", ".md"}:
             continue
         if only is not None and path.name not in only:
@@ -34,8 +34,10 @@ def index_documents(only: list[str] | None = None) -> dict[str, int]:
                 docs.append(chunk)
                 metas.append({"source": path.name, "page": page})
         counts[path.name] = len(ids) - before
+    col = get_collection()
+    for name in counts:  # re-indexing a file replaces its old chunks (no stale leftovers)
+        col.delete(where={"source": name})
     if ids:
-        col = get_collection()
         for s in range(0, len(ids), 64):
             batch = docs[s:s + 64]
             col.upsert(ids=ids[s:s + 64], documents=batch, metadatas=metas[s:s + 64],

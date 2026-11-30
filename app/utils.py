@@ -1,13 +1,30 @@
 """Pure-python helpers (no heavy imports) so they are fast to unit-test in CI."""
 import json
 import re
+import threading
+from datetime import date
 
 _AR = re.compile(r"[\u0600-\u06FF]")
-_EN_REQ = re.compile(r"\benglish\b|[اإ]نجليزي", re.I)
+_LANG = r"(?:arabic|english)"
+_AR_LANG = r"(?:ال)?(?:عربي(?:ة)?|[اإ]نجليزي(?:ة)?)"
+# A language word only counts as a request when it is phrased like one ("in english", "answer in arabic",
+# "translate it to arabic", "بالعربي"), never when it is part of the topic ("English-to-German BLEU").
 _LANG_PHRASES = re.compile(
-    r"\(?\b(?:answer|reply|respond|explain|say)?\s*(?:in|into|to)?\s*(?:arabic|english)\b\)?"
-    r"|(?:جاوب|اجب|أجب|رد|اشرح)?\s*(?:باللغة\s*)?"
-    r"(?:ال|با?ل?)?(?:عربي(?:ة)?|[اإ]نجليزي(?:ة)?)",
+    r"\(?\b(?:(?:answer|reply|respond|explain|say|translate)\s+)?(?:in|into)\s+" + _LANG +
+    r"\b(?![\s-]*(?:to|translation)\b)\)?"
+    r"|\b(?:translate|answer|reply|respond|say|explain)\s+(?:(?:it|that|this)\s+)?to\s+" + _LANG + r"\b"
+    r"|^\W*(?:and\s+)?(?:(?:in|into|to)\s+)?" + _LANG + r"(?:\s+(?:please|pls|plz))?\W*$"
+    r"|(?:(?:جاوب|اجب|أجب|رد|اشرح)\s+)?(?:ب|باللغة\s+)" + _AR_LANG +
+    r"|(?:جاوب|اجب|أجب|رد|اشرح)\s+" + _AR_LANG +
+    r"|^\W*(?:و)?" + _AR_LANG + r"\W*$",
+    re.I,
+)
+_EN_REQ = re.compile(
+    r"\b(?:in|into)\s+english\b(?![\s-]*(?:to|translation)\b)"
+    r"|\b(?:translate|answer|reply|respond|say|explain)\s+(?:(?:it|that|this)\s+)?to\s+english\b"
+    r"|^\W*(?:and\s+)?(?:(?:in|into|to)\s+)?english(?:\s+(?:please|pls|plz))?\W*$"
+    r"|(?:ب|باللغة\s+)(?:ال)?[اإ]نجليزي(?:ة)?"
+    r"|^\W*(?:و)?(?:ال)?[اإ]نجليزي(?:ة)?\W*$",
     re.I,
 )
 _FILLER = re.compile(
@@ -86,9 +103,31 @@ def is_lang_only(q: str) -> bool:
     return not rest.strip()
 
 
+_BROAD_STOP = frozenset("""
+summarize summarise summarizing summary summaries overview tldr tl dr key point points main idea ideas topic
+topics takeaway takeaways finding findings contribution contributions most important what whats is are was were
+this that these those the a an of in on about my our your all each every any file files pdf pdfs document
+documents doc docs paper papers book books article articles text give me tell please can you could would explain
+describe say cover covers contain contains one sentence sentences short brief briefly quickly simple simply
+words word list make it its and or to for with from do does i s detail details detailed
+""".split())
+_BROAD_STOP_AR = frozenset("""
+ملخص لخص تلخيص نبذة عن ايه إيه بيتكلم يتحدث الفكرة الرئيسية اهم أهم النقاط ملف الملف ملفات الملفات ملفاتي
+مستند مستندات مستنداتي الكتاب الورقة كل في من لي ده دي هذا هذه
+""".split())
+
+
 def is_broad(q: str) -> bool:
-    """Whole-document questions: summary, overview, 'what is this pdf about', ..."""
-    return bool(_BROAD.search(q))
+    """Whole-document questions: summary, overview, 'what is this pdf about', ...
+
+    A trigger word alone is not enough: 'summarize the section about positional encoding' names a topic,
+    so it must go through normal retrieval instead of the whole-document overview.
+    """
+    if not _BROAD.search(q):
+        return False
+    words = [w for w in tokenize(clean_question(q))
+             if len(w) > 1 and not w.isdigit() and w not in _BROAD_STOP and w not in _BROAD_STOP_AR]
+    return len(words) < 2
 
 
 def needs_followup(q: str, history: list | None) -> bool:
@@ -179,9 +218,17 @@ def is_rewrite(q: str) -> bool:
     return not rest.strip()
 
 
+_QWORD = re.compile(r"\b(?:what|whats|how|why|who|when|where|which|explain|define|tell|give|list|show|"
+                    r"summari[sz]e|is|are|does|do|can)\b", re.I)
+_GREETING_Q = re.compile(r"how are you|how'?s it going|what'?s up", re.I)
+
+
 def is_smalltalk(q: str) -> bool:
+    """Greetings, thanks and feelings. 'hey what's BLEU' is a question, not small talk."""
     t = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", q.lower())).strip()
-    return bool(t) and bool(_SMALLTALK.match(t) or _FEELING.match(t))
+    if not t or not (_SMALLTALK.match(t) or _FEELING.match(t)):
+        return False
+    return bool(_GREETING_Q.search(t)) or not _QWORD.search(re.sub(r"[^\w\s]", " ", t))
 
 
 def wants_detail(q: str) -> bool:
@@ -239,10 +286,6 @@ def is_answer_request(q: str) -> bool:
     return bool(_ANSWER_REQ.match(q.strip()))
 
 
-import threading  # noqa: E402
-from datetime import date  # noqa: E402
-
-
 def with_prefix(model: str, text: str, kind: str) -> str:
     """E5 embedding models expect 'query: ' / 'passage: ' prefixes; other models need none."""
     if "e5" in model.lower():
@@ -276,3 +319,79 @@ class DailyLimiter:
 def normalize_numbers(text: str) -> str:
     """'37 000' / '37,000' (also thin or no-break spaces) -> '37000', so keyword checks ignore thousands separators."""
     return re.sub(r"(?<=\d)[ \u00a0\u202f\u2009,](?=\d{3}\b)", "", text)
+
+
+def arabic_ratio(text: str) -> float:
+    """Share of letters that are Arabic (0..1). Used to decide whether a message should be shown right-to-left."""
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return 0.0
+    return sum(1 for c in letters if _AR.match(c)) / len(letters)
+
+
+def is_idk(answer: str) -> bool:
+    """True when the model answered 'I don't know' (also with a curly apostrophe)."""
+    a = answer.lower().replace("\u2019", "'").replace("`", "'")
+    return len(answer) < 120 and ("don't know" in a or "do not know" in a or "لا أعرف" in a or "لا اعرف" in a)
+
+
+class KeyedDailyLimiter:
+    """Allow at most `limit` calls per key (e.g. visitor IP) per calendar day."""
+
+    def __init__(self, limit: int):
+        self.limit, self.day, self.counts = limit, None, {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, today: str | None = None) -> bool:
+        today = today or date.today().isoformat()
+        with self._lock:
+            if self.day != today:
+                self.day, self.counts = today, {}
+            n = self.counts.get(key, 0)
+            if n >= self.limit:
+                return False
+            self.counts[key] = n + 1
+            return True
+
+
+# ---- quiz requests ("make 5 quiz questions from my files") and topic summaries
+_QUIZ = re.compile(
+    r"\b(?:quiz me|test me|quiz(?:zes)?)\b"
+    r"|\b(?:make|create|generate|write|give me|prepare|build|come up with|draft|produce|need|want)\b"
+    r"(?!\s*(?:the|these|those|all|each|every|existing)\b).{0,30}?\b(?:questions|mcqs?|flashcards?|exam|practice test)\b"
+    r"|(?:اعمل|اعملي|سوي|اكتب|جهز|ولد|اعطني|أعطني|اطلع|عايز|عاوز|اريد|أريد)\b.{0,30}(?:اسئلة|أسئلة|كويز|اختبار|امتحان)"
+    r"|اختبرني|كويز",
+    re.I,
+)
+_NUMWORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+             "ten": 10, "twelve": 12, "fifteen": 15}
+
+
+def is_quiz_request(q: str) -> bool:
+    """'make 5 quiz questions from my files': generate NEW questions, do not search for an answer."""
+    return bool(_QUIZ.search(q))
+
+
+def quiz_count(q: str, default: int = 5, cap: int = 15) -> int:
+    m = re.search(r"\b(\d{1,2})\b", q)
+    n = int(m.group(1)) if m else next((v for w, v in _NUMWORDS.items() if re.search(rf"\b{w}\b", q, re.I)), default)
+    return max(1, min(n, cap))
+
+
+_SUMMARY = re.compile(r"summar|overview|ملخص|لخص|تلخيص|اختصر", re.I)
+_SUMMARY_WRAP = re.compile(
+    r"^\W*(?:please\s+)?(?:(?:can|could) you\s+)?(?:(?:give me|write|provide)\s+(?:an?\s+|the\s+)?)?"
+    r"(?:what(?:'s| is)\s+)?(?:the\s+)?(?:summar(?:y|ize|ise)|overview)\s*(?:of|on|about)?\s*(?:the\s+)?"
+    r"(?:(?:section|part|chapter)s?\s*(?:about|on|of|called|titled)?\s*)?",
+    re.I,
+)
+
+
+def is_summary_request(q: str) -> bool:
+    return bool(_SUMMARY.search(q))
+
+
+def topic_query(q: str) -> str:
+    """'summarize the section about positional encoding' -> 'positional encoding' (a better search query)."""
+    t = _SUMMARY_WRAP.sub("", q).strip(" ?.!؟")
+    return t if len(t) >= 3 else q

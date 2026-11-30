@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pymupdf as fitz  # PyMuPDF
 import streamlit as st
+from openai import RateLimitError
 
 import os
 
@@ -20,8 +21,9 @@ from app import config
 from app.ingest import add_uploaded, delete_document, index_documents
 from app import chats as chatlib
 from app import embed
-from app.demo import allow_global, ensure_demo_docs
-from app.rag import ask, get_collection, has_arabic, overview
+from app.demo import allow_global, allow_visitor, ensure_demo_docs
+from app.rag import ask, get_collection, overview
+from app.utils import arabic_ratio
 
 st.set_page_config(page_title="DocMind", page_icon="📚", layout="wide")
 DOCS = Path(config.DOCS_DIR)
@@ -150,11 +152,22 @@ def page_png(path: str, page: int, dpi: int = 90) -> bytes:
 
 
 def show(text: str):
-    if has_arabic(text):
-        safe = html.escape(text).replace("\n", "<br>")
-        st.markdown(f'<div dir="rtl" style="text-align:right">{safe}</div>', unsafe_allow_html=True)
+    # right-to-left only when the text is mostly Arabic (an English answer quoting one Arabic word stays LTR);
+    # the blank lines let Streamlit still render markdown (bold, bullets) inside the RTL box
+    if arabic_ratio(text) > 0.5:
+        safe = html.escape(text, quote=False)
+        st.markdown(f'<div dir="rtl" style="text-align:right">\n\n{safe}\n\n</div>', unsafe_allow_html=True)
     else:
         st.markdown(text)
+
+
+def visitor_key() -> str:
+    """Client IP behind the proxy (used for the per-visitor demo limit). Empty when unknown, e.g. locally."""
+    try:
+        h = st.context.headers
+        return (h.get("X-Forwarded-For", "").split(",")[0].strip() or h.get("X-Real-Ip", "")).strip()
+    except Exception:
+        return ""
 
 
 def show_extras(m: dict, idx: int):
@@ -165,6 +178,8 @@ def show_extras(m: dict, idx: int):
         st.caption("🌐 Translated the previous answer (no search needed)")
     elif mode == "rewrite":
         st.caption("✏️ Rewrote the previous answer (no search needed)")
+    elif mode == "quiz":
+        st.caption("❓ Wrote new questions from passages sampled across your documents (say “now answer them”)")
     if m.get("refused") or m.get("low_confidence"):
         st.caption(HINT)
     srcs = m.get("sources") or []
@@ -175,9 +190,12 @@ def show_extras(m: dict, idx: int):
             if col.button(label, key=f"src{idx}_{s['id']}", help=s.get("text", "")[:200]):
                 ss.preview = {"source": name, "page": s.get("page", 1), "text": s.get("text", "")}
                 st.rerun()
-    if ss.s_trace and m.get("trace"):
+    if ss.s_trace and (m.get("trace") or m.get("timings")):
         with st.expander("Agent trace"):
-            st.json(m["trace"])
+            st.json(m.get("trace") or [])
+            if m.get("timings"):
+                st.caption(f"⏱️ {m['timings'].get('total_s')} s total")
+                st.json(m["timings"].get("steps", []))
 
 
 def render_preview(pv: dict):
@@ -452,13 +470,18 @@ with chat_col:
             status = st.empty()
             status.caption("⏳ Thinking…")
             try:
-                if DEMO and (ss.get("q_count", 0) >= config.DEMO_SESSION_LIMIT or not allow_global()):
+                if DEMO and (ss.get("q_count", 0) >= config.DEMO_SESSION_LIMIT
+                             or not allow_visitor(visitor_key()) or not allow_global()):
                     r = {"answer": "You've reached the demo limit for now. To keep going, run DocMind locally with "
                                    "your own files and API key (about 5 minutes, see the README).",
                          "sources": [], "trace": [], "refused": False, "low_confidence": False}
                 else:
                     ss.q_count = ss.get("q_count", 0) + 1
                     r = ask(q, k, lang, history, q_source, allow_guess, on_status=lambda msg: status.caption("⏳ " + msg))
+            except RateLimitError:
+                r = {"answer": "⏳ The language model is rate-limited right now (free-tier limit). Wait a minute and "
+                               "try again, or set a different LLM_MODEL / ANSWER_MODEL in your .env.",
+                     "sources": [], "trace": [], "refused": False, "low_confidence": False}
             except Exception as e:
                 r = {"answer": f"Error: {e}", "sources": [], "trace": [], "refused": False, "low_confidence": False}
             status.empty()
@@ -466,7 +489,7 @@ with chat_col:
             show_extras(r, len(messages))
         messages.append({"role": "assistant", "content": r["answer"], "sources": r["sources"],
                          "trace": r["trace"], "refused": r.get("refused", False),
-                         "low_confidence": r.get("low_confidence", False)})
+                         "low_confidence": r.get("low_confidence", False), "timings": r.get("timings")})
         save_chats()
         if was_empty:  # redraw in chat layout: greeting and suggestions gone, input bar at the bottom
             st.rerun()
