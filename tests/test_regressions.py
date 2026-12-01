@@ -109,3 +109,10 @@ def test_topic_query_strips_the_instruction():
     assert topic_query("give me an overview of multi-head attention") == "multi-head attention"
     assert topic_query("what is attention") == "what is attention"
     assert is_summary_request("summarize the section about positional encoding")
+
+
+def test_strip_latex_keeps_exponent_grouping():
+    from app.utils import strip_latex
+    assert strip_latex(r"PE = \sin(pos/10000^{2i/d_{model}})") == "PE = sin(pos/10000^(2i/d_model))"
+    assert strip_latex(r"$x^{2} + W_{Q}$") == "x^2 + W_Q"
+    assert strip_latex(r"$10^{-3}$") == "10^-3"

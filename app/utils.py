@@ -173,7 +173,16 @@ def strip_latex(text: str) -> str:
     t = re.sub(r"\\[,;:!]", " ", t)
     t = re.sub(r"\\[()\[\]]", "", t)
     t = re.sub(r"\$([^$\n]+)\$", r"\1", t)
-    t = re.sub(r"([_^])\{([^{}]*)\}", r"\1\2", t)
+    # keep the grouping when the script holds an operator: 10000^{2i/d_model} -> 10000^(2i/d_model), not 10000^2i/d_model
+    # (repeat, so nested braces like ^{2i/d_{model}} are resolved from the inside out)
+    def _script(m):
+        return m.group(1) + (f"({m.group(2)})" if re.search(r"[/+*()\s]", m.group(2)) else m.group(2))
+
+    for _ in range(4):
+        t2 = re.sub(r"([_^])\{([^{}]*)\}", _script, t)
+        if t2 == t:
+            break
+        t = t2
     t = re.sub(r"\\([a-zA-Z]+)", r"\1", t)
     return t.replace("{", "").replace("}", "")
 

@@ -33,7 +33,8 @@ ANSWER_PROMPT = (
     "Cite using passage numbers in square brackets, like [1] or [2], never file names in the citation "
     "(you may name a document inside a sentence when comparing documents). "
     "Be concise. Write in plain text only: no LaTeX, no math markup, no backslashes. "
-    "Write formulas in simple text, e.g. FFN(x) = max(0, x*W1 + b1)*W2 + b2. "
+    "Write formulas in simple text, e.g. FFN(x) = max(0, x*W1 + b1)*W2 + b2, and put every exponent that "
+    "contains an operator in parentheses, e.g. 10000^(2i/d_model). "
     f"If the context does not contain the answer, reply exactly: {IDK}"
 )
 BROAD_NOTE = (
