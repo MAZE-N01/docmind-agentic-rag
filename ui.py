@@ -195,12 +195,13 @@ def show_extras(m: dict, idx: int):
     if m.get("refused") or m.get("low_confidence"):
         st.caption(HINT)
     srcs = m.get("sources") or []
-    for row in range(0, len(srcs), 3):  # source chips: click one to open it in a popup
+    for row in range(0, len(srcs), 3):  # source chips: click one to open it in the side panel
         for col, s in zip(st.columns(3), srcs[row:row + 3]):
             name = s.get("source", "")
             label = f"📄 {name[:14]}{'…' if len(name) > 14 else ''} · p.{s.get('page', '')}"
             if col.button(label, key=f"src{idx}_{s['id']}", help=s.get("text", "")[:200]):
-                preview_dialog({"source": name, "page": s.get("page", 1), "text": s.get("text", "")})
+                ss.preview = {"source": name, "page": s.get("page", 1), "text": s.get("text", "")}
+                st.rerun()
     if ss.s_trace and (m.get("trace") or m.get("timings")):
         with st.expander("Agent trace"):
             st.json(m.get("trace") or [])
@@ -212,17 +213,22 @@ def show_extras(m: dict, idx: int):
 def render_preview(pv: dict):
     """The cited PDF page (or text file) in a side panel. Sticky, so it stays on screen while the chat scrolls."""
     path = DOCS / pv["source"]
-    st.markdown(f"**{pv['source']}**")
-    if path.suffix.lower() == ".pdf" and path.exists():
-        with fitz.open(path) as d:
-            total = len(d)
-        page = st.number_input("Page", 1, total, min(int(pv["page"]), total), key=f"pvp_{pv['source']}_{pv['page']}")
-        st.image(page_png(str(path), int(page), 140))
-    elif path.exists():
-        st.text(path.read_text(encoding="utf-8", errors="ignore")[:3000])
-    if pv.get("text"):
-        st.caption("Passage used for the answer")
-        st.caption(pv["text"])
+    with st.container(border=True, key="pv_panel"):
+        head, close = st.columns([8, 1])
+        head.markdown(f"**{pv['source']}**")
+        if close.button("", icon=":material/close:", key="pv_close", help="Close preview"):
+            ss.preview = None
+            st.rerun()
+        if path.suffix.lower() == ".pdf" and path.exists():
+            with fitz.open(path) as d:
+                total = len(d)
+            page = st.number_input("Page", 1, total, min(int(pv["page"]), total), key=f"pvp_{pv['source']}_{pv['page']}")
+            st.image(page_png(str(path), int(page), 140))
+        elif path.exists():
+            st.text(path.read_text(encoding="utf-8", errors="ignore")[:3000])
+        if pv.get("text"):
+            st.caption("Passage used for the answer")
+            st.caption(pv["text"])
 
 
 def upload_files(files) -> list:
@@ -380,7 +386,8 @@ with st.sidebar:
             for n in docs:
                 a, b = st.columns([6, 1])
                 if a.button(n[:30], icon=":material/description:", key=f"f_{n}", help=f"Preview {n}"):
-                    preview_dialog({"source": n, "page": 1, "text": ""})
+                    ss.preview = {"source": n, "page": 1, "text": ""}
+                    st.rerun()
                 if not DEMO and b.button("", icon=":material/delete:", key=f"fd_{n}", help=f"Delete {n}"):
                     ss.confirm_del = n
                     st.rerun()
