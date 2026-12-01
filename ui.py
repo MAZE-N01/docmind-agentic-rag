@@ -53,7 +53,8 @@ for key, default in (("dc", 0), ("s_lang", "Auto"), ("s_depth", "Balanced"), ("s
 # ---------------- ChatGPT-style look ----------------
 OPEN = ss.rail_open
 W = 270 if OPEN else 64
-CHAT_CSS = f".block-container {{max-width: {WIDTHS[ss.s_width]}px; padding-top: 4.5rem;}}"
+CHAT_W = "96%" if ss.preview else f"{WIDTHS[ss.s_width]}px"
+CHAT_CSS = f".block-container {{max-width: {CHAT_W}; padding-top: 4.5rem;}}"
 st.markdown(f"""<style>
 html {{font-size: {SIZES[ss.s_size]}px;}}
 .stApp, header[data-testid="stHeader"], [data-testid="stBottom"], [data-testid="stBottom"] > div {{background: #000 !important; color: #ececec;}}
@@ -71,6 +72,9 @@ section[data-testid="stSidebar"] [data-testid="stPopover"] [data-testid="stIconM
 .side-h {{font-size: .78rem; color: #8e8e8e; margin: 1rem 0 .3rem .5rem;}}
 [data-testid="stSidebarCollapseButton"], [data-testid="stToolbar"], footer {{display: none !important;}}
 {CHAT_CSS}
+div[data-testid="stColumn"]:has(.st-key-pv_panel), div[data-testid="column"]:has(.st-key-pv_panel) {{
+    position: sticky; top: 4rem; align-self: flex-start; height: fit-content;}}
+.st-key-pv_panel {{max-height: calc(100vh - 9rem); overflow-y: auto;}}
 section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] {{display: none !important;}}
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {{padding-top: 0 !important;}}
 .brand {{font-family: Georgia, "Times New Roman", serif; font-size: 2.3rem; font-weight: 500; line-height: 1.1;
@@ -205,9 +209,8 @@ def show_extras(m: dict, idx: int):
                 st.json(m["timings"].get("steps", []))
 
 
-@st.dialog("Source", width="large")
-def preview_dialog(pv: dict):
-    """Shows the cited PDF page (or the text file) in a popup, so it is always on screen however far you scrolled."""
+def render_preview(pv: dict):
+    """The cited PDF page (or text file) in a side panel. Sticky, so it stays on screen while the chat scrolls."""
     path = DOCS / pv["source"]
     st.markdown(f"**{pv['source']}**")
     if path.suffix.lower() == ".pdf" and path.exists():
@@ -442,7 +445,10 @@ elif "pending" in ss:
     q = ss.pop("pending")
 
 # ---------------- Conversation (+ side preview panel) ----------------
-chat_col = st.container()
+if ss.preview:
+    chat_col, side_col = st.columns([5, 4], gap="large")
+else:
+    chat_col, side_col = st.container(), None
 
 with chat_col:
     if DEMO:
@@ -498,3 +504,6 @@ with chat_col:
         if was_empty:  # redraw in chat layout: greeting and suggestions gone, input bar at the bottom
             st.rerun()
 
+if side_col is not None:
+    with side_col:
+        render_preview(ss.preview)

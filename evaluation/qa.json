@@ -373,5 +373,33 @@
  {
   "question": "ما هي عاصمة اليابان؟",
   "unanswerable": true
+ },
+ {
+  "question": "What BLEU score did the Transformer get on English-to-Spanish?",
+  "unanswerable": true
+ },
+ {
+  "question": "What BLEU score did the Transformer get on English-to-Chinese?",
+  "unanswerable": true
+ },
+ {
+  "question": "How many parameters does GPT-3 have according to the paper?",
+  "unanswerable": true
+ },
+ {
+  "question": "What accuracy did the Transformer reach on the SQuAD question answering benchmark?",
+  "unanswerable": true
+ },
+ {
+  "question": "What learning rate was used when fine-tuning the model on downstream tasks?",
+  "unanswerable": true
+ },
+ {
+  "question": "What was the training cost of the big model in US dollars?",
+  "unanswerable": true
+ },
+ {
+  "question": "ما هي نتيجة النموذج على مجموعة بيانات SQuAD؟",
+  "unanswerable": true
  }
 ]
