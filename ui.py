@@ -53,14 +53,7 @@ for key, default in (("dc", 0), ("s_lang", "Auto"), ("s_depth", "Balanced"), ("s
 # ---------------- ChatGPT-style look ----------------
 OPEN = ss.rail_open
 W = 270 if OPEN else 64
-PANEL_W = "min(560px, 42vw)"  # width of the source preview panel
-if ss.preview:  # leave room on the right for the fixed preview panel
-    # padding (not margin): the block is already 100% wide, so margins would push it past the screen edge
-    CHAT_CSS = (f".block-container {{max-width: none !important; padding-top: 4.5rem; padding-left: 1.5rem !important;\n"
-                f"    padding-right: calc({PANEL_W} + 2.5rem) !important;}}\n"
-                f'[data-testid="stBottom"] {{padding-right: calc({PANEL_W} + 2.5rem);}}')
-else:
-    CHAT_CSS = f".block-container {{max-width: {WIDTHS[ss.s_width]}px; padding-top: 4.5rem;}}"
+CHAT_CSS = f".block-container {{max-width: {WIDTHS[ss.s_width]}px; padding-top: 4.5rem;}}"
 st.markdown(f"""<style>
 html {{font-size: {SIZES[ss.s_size]}px;}}
 .stApp, header[data-testid="stHeader"], [data-testid="stBottom"], [data-testid="stBottom"] > div {{background: #000 !important; color: #ececec;}}
@@ -86,8 +79,6 @@ section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {{padding-
 section[data-testid="stSidebar"] [class*="st-key-activechat_"] {{background: #2b2b30; border-radius: 10px;
     box-shadow: inset 3px 0 0 #8ab4ff;}}
 section[data-testid="stSidebar"] [class*="st-key-activechat_"] button {{font-weight: 600; color: #fff;}}
-.st-key-pv_panel {{position: fixed; top: 3.6rem; right: 1.2rem; width: {PANEL_W}; max-height: calc(100vh - 5rem);
-    overflow-y: auto; z-index: 1000; background: #0c0c0c; border-radius: 14px;}}
 [data-testid="stChatInput"] {{border-radius: 28px; background: #212121; border: 1px solid #2f2f2f;}}
 [data-testid="stChatInput"]:focus-within {{border-color: #4a4a4a !important; box-shadow: none !important;}}
 [data-testid="stChatInput"] textarea {{background: transparent;}}
@@ -200,13 +191,12 @@ def show_extras(m: dict, idx: int):
     if m.get("refused") or m.get("low_confidence"):
         st.caption(HINT)
     srcs = m.get("sources") or []
-    for row in range(0, len(srcs), 3):  # source chips: click one to open it in the side panel
+    for row in range(0, len(srcs), 3):  # source chips: click one to open it in a popup
         for col, s in zip(st.columns(3), srcs[row:row + 3]):
             name = s.get("source", "")
             label = f"📄 {name[:14]}{'…' if len(name) > 14 else ''} · p.{s.get('page', '')}"
             if col.button(label, key=f"src{idx}_{s['id']}", help=s.get("text", "")[:200]):
-                ss.preview = {"source": name, "page": s.get("page", 1), "text": s.get("text", "")}
-                st.rerun()
+                preview_dialog({"source": name, "page": s.get("page", 1), "text": s.get("text", "")})
     if ss.s_trace and (m.get("trace") or m.get("timings")):
         with st.expander("Agent trace"):
             st.json(m.get("trace") or [])
@@ -215,24 +205,21 @@ def show_extras(m: dict, idx: int):
                 st.json(m["timings"].get("steps", []))
 
 
-def render_preview(pv: dict):
+@st.dialog("Source", width="large")
+def preview_dialog(pv: dict):
+    """Shows the cited PDF page (or the text file) in a popup, so it is always on screen however far you scrolled."""
     path = DOCS / pv["source"]
-    with st.container(border=True, key="pv_panel"):
-        head, close = st.columns([8, 1])
-        head.markdown(f"**{pv['source']}**")
-        if close.button("", icon=":material/close:", key="pv_close", help="Close preview"):
-            ss.preview = None
-            st.rerun()
-        if path.suffix.lower() == ".pdf" and path.exists():
-            with fitz.open(path) as d:
-                total = len(d)
-            page = st.number_input("Page", 1, total, min(int(pv["page"]), total), key=f"pvp_{pv['source']}_{pv['page']}")
-            st.image(page_png(str(path), int(page), 140))
-        elif path.exists():
-            st.text(path.read_text(encoding="utf-8", errors="ignore")[:3000])
-        if pv.get("text"):
-            st.caption("Passage used for the answer")
-            st.caption(pv["text"])
+    st.markdown(f"**{pv['source']}**")
+    if path.suffix.lower() == ".pdf" and path.exists():
+        with fitz.open(path) as d:
+            total = len(d)
+        page = st.number_input("Page", 1, total, min(int(pv["page"]), total), key=f"pvp_{pv['source']}_{pv['page']}")
+        st.image(page_png(str(path), int(page), 140))
+    elif path.exists():
+        st.text(path.read_text(encoding="utf-8", errors="ignore")[:3000])
+    if pv.get("text"):
+        st.caption("Passage used for the answer")
+        st.caption(pv["text"])
 
 
 def upload_files(files) -> list:
@@ -390,8 +377,7 @@ with st.sidebar:
             for n in docs:
                 a, b = st.columns([6, 1])
                 if a.button(n[:30], icon=":material/description:", key=f"f_{n}", help=f"Preview {n}"):
-                    ss.preview = {"source": n, "page": 1, "text": ""}
-                    st.rerun()
+                    preview_dialog({"source": n, "page": 1, "text": ""})
                 if not DEMO and b.button("", icon=":material/delete:", key=f"fd_{n}", help=f"Delete {n}"):
                     ss.confirm_del = n
                     st.rerun()
@@ -512,5 +498,3 @@ with chat_col:
         if was_empty:  # redraw in chat layout: greeting and suggestions gone, input bar at the bottom
             st.rerun()
 
-if ss.preview:  # a fixed panel on the right: stays on screen however far you have scrolled
-    render_preview(ss.preview)
