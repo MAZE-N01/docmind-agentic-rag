@@ -55,7 +55,9 @@ OPEN = ss.rail_open
 W = 270 if OPEN else 64
 PANEL_W = "min(560px, 42vw)"  # width of the source preview panel
 if ss.preview:  # leave room on the right for the fixed preview panel
-    CHAT_CSS = (f".block-container {{max-width: none; margin: 0 calc({PANEL_W} + 2.5rem) 0 1.5rem; padding-top: 4.5rem;}}\n"
+    # padding (not margin): the block is already 100% wide, so margins would push it past the screen edge
+    CHAT_CSS = (f".block-container {{max-width: none !important; padding-top: 4.5rem; padding-left: 1.5rem !important;\n"
+                f"    padding-right: calc({PANEL_W} + 2.5rem) !important;}}\n"
                 f'[data-testid="stBottom"] {{padding-right: calc({PANEL_W} + 2.5rem);}}')
 else:
     CHAT_CSS = f".block-container {{max-width: {WIDTHS[ss.s_width]}px; padding-top: 4.5rem;}}"
