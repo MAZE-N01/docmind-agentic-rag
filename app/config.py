@@ -36,4 +36,5 @@ DEMO_VISITOR_LIMIT = int(os.getenv("DEMO_VISITOR_LIMIT", "40"))      # questions
 API_KEY = os.getenv("API_KEY", "")                                   # if set, clients must send it as the X-API-Key header
 API_DAILY_LIMIT = int(os.getenv("API_DAILY_LIMIT", "0"))             # questions per day for the API (0 = unlimited)
 
+RATE_LIMIT_MAX_WAIT = float(os.getenv("RATE_LIMIT_MAX_WAIT", "20"))  # wait this long (s) for a short rate limit, then give up
 MODEL_FALLBACK = os.getenv("MODEL_FALLBACK", "1") == "1"             # use LLM_MODEL if another model is rate-limited

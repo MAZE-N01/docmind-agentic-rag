@@ -23,7 +23,7 @@ from app import chats as chatlib
 from app import embed
 from app.demo import allow_global, allow_visitor, ensure_demo_docs
 from app.rag import ask, get_collection, overview
-from app.utils import arabic_ratio
+from app.utils import arabic_ratio, parse_retry_after
 
 st.set_page_config(page_title="DocMind", page_icon="📚", layout="wide")
 DOCS = Path(config.DOCS_DIR)
@@ -53,7 +53,12 @@ for key, default in (("dc", 0), ("s_lang", "Auto"), ("s_depth", "Balanced"), ("s
 # ---------------- ChatGPT-style look ----------------
 OPEN = ss.rail_open
 W = 270 if OPEN else 64
-CHAT_W = "96%" if ss.preview else f"{WIDTHS[ss.s_width]}px"
+PANEL_W = "min(560px, 42vw)"  # width of the source preview panel
+if ss.preview:  # leave room on the right for the fixed preview panel
+    CHAT_CSS = (f".block-container {{max-width: none; margin: 0 calc({PANEL_W} + 2.5rem) 0 1.5rem; padding-top: 4.5rem;}}\n"
+                f'[data-testid="stBottom"] {{padding-right: calc({PANEL_W} + 2.5rem);}}')
+else:
+    CHAT_CSS = f".block-container {{max-width: {WIDTHS[ss.s_width]}px; padding-top: 4.5rem;}}"
 st.markdown(f"""<style>
 html {{font-size: {SIZES[ss.s_size]}px;}}
 .stApp, header[data-testid="stHeader"], [data-testid="stBottom"], [data-testid="stBottom"] > div {{background: #000 !important; color: #ececec;}}
@@ -70,7 +75,17 @@ section[data-testid="stSidebar"] [data-testid="stHorizontalBlock"] button {{padd
 section[data-testid="stSidebar"] [data-testid="stPopover"] [data-testid="stIconMaterial"] {{display: none;}}
 .side-h {{font-size: .78rem; color: #8e8e8e; margin: 1rem 0 .3rem .5rem;}}
 [data-testid="stSidebarCollapseButton"], [data-testid="stToolbar"], footer {{display: none !important;}}
-.block-container {{max-width: {CHAT_W}; padding-top: 4.5rem;}}
+{CHAT_CSS}
+section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] {{display: none !important;}}
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {{padding-top: 0 !important;}}
+.brand {{font-family: Georgia, "Times New Roman", serif; font-size: 2.3rem; font-weight: 500; line-height: 1.1;
+    letter-spacing: -0.01em; color: #f5f5f5; padding: .1rem .5rem .7rem;}}
+.brand span {{color: #8ab4ff;}}
+section[data-testid="stSidebar"] [class*="st-key-activechat_"] {{background: #2b2b30; border-radius: 10px;
+    box-shadow: inset 3px 0 0 #8ab4ff;}}
+section[data-testid="stSidebar"] [class*="st-key-activechat_"] button {{font-weight: 600; color: #fff;}}
+.st-key-pv_panel {{position: fixed; top: 3.6rem; right: 1.2rem; width: {PANEL_W}; max-height: calc(100vh - 5rem);
+    overflow-y: auto; z-index: 1000; background: #0c0c0c; border-radius: 14px;}}
 [data-testid="stChatInput"] {{border-radius: 28px; background: #212121; border: 1px solid #2f2f2f;}}
 [data-testid="stChatInput"]:focus-within {{border-color: #4a4a4a !important; box-shadow: none !important;}}
 [data-testid="stChatInput"] textarea {{background: transparent;}}
@@ -200,7 +215,7 @@ def show_extras(m: dict, idx: int):
 
 def render_preview(pv: dict):
     path = DOCS / pv["source"]
-    with st.container(border=True):
+    with st.container(border=True, key="pv_panel"):
         head, close = st.columns([8, 1])
         head.markdown(f"**{pv['source']}**")
         if close.button("", icon=":material/close:", key="pv_close", help="Close preview"):
@@ -321,8 +336,7 @@ def lbl(text: str) -> str:
 with st.sidebar:
     if OPEN:
         t1, t2 = st.columns([5, 1])
-        t1.markdown("<div style='font-size:1.4rem; font-weight:700; padding:.15rem .5rem'>DocMind</div>",
-                    unsafe_allow_html=True)
+        t1.markdown("<div class='brand'>Doc<span>Mind</span></div>", unsafe_allow_html=True)
         toggle = t2.button("", icon=":material/left_panel_close:", key="b_tog", help="Close sidebar")
     else:
         toggle = st.button("", icon=":material/left_panel_open:", key="b_tog", help="Open sidebar")
@@ -344,18 +358,20 @@ with st.sidebar:
 
     if OPEN:
         def chat_row(cid, c):
-            a, b = st.columns([6, 1])
-            if a.button(c["title"][:28] or "New chat", key=f"c_{cid}", help=c["title"],
-                        type="primary" if cid == ss.active else "secondary") and cid != ss.active:
-                old = ss.active
-                ss.active = cid
-                if old in ss.chats and not ss.chats[old]["messages"]:
-                    ss.chats.pop(old)
-                ss.preview = None
-                save_chats()
-                st.rerun()
-            if b.button("", icon=":material/more_horiz:", key=f"m_{cid}", help="Chat options"):
-                chat_menu(cid)
+            on = cid == ss.active  # the open chat gets its own keyed container, styled in the CSS above
+            with st.container(key=f"{'activechat' if on else 'chat'}_{cid}"):
+                a, b = st.columns([6, 1])
+                if a.button(c["title"][:28] or "New chat", key=f"c_{cid}", help=c["title"],
+                            type="primary" if on else "secondary") and not on:
+                    old = ss.active
+                    ss.active = cid
+                    if old in ss.chats and not ss.chats[old]["messages"]:
+                        ss.chats.pop(old)
+                    ss.preview = None
+                    save_chats()
+                    st.rerun()
+                if b.button("", icon=":material/more_horiz:", key=f"m_{cid}", help="Chat options"):
+                    chat_menu(cid)
 
         shown = [(cid, c) for cid, c in reversed(list(ss.chats.items())) if c["messages"] or cid == ss.active]
         pinned = [x for x in shown if x[1].get("pinned")]
@@ -438,10 +454,7 @@ elif "pending" in ss:
     q = ss.pop("pending")
 
 # ---------------- Conversation (+ side preview panel) ----------------
-if ss.preview:
-    chat_col, side_col = st.columns([5, 4], gap="large")
-else:
-    chat_col, side_col = st.container(), None
+chat_col = st.container()
 
 with chat_col:
     if DEMO:
@@ -478,9 +491,12 @@ with chat_col:
                 else:
                     ss.q_count = ss.get("q_count", 0) + 1
                     r = ask(q, k, lang, history, q_source, allow_guess, on_status=lambda msg: status.caption("⏳ " + msg))
-            except RateLimitError:
-                r = {"answer": "⏳ The language model is rate-limited right now (free-tier limit). Wait a minute and "
-                               "try again, or set a different LLM_MODEL / ANSWER_MODEL in your .env.",
+            except RateLimitError as e:
+                wait = parse_retry_after(str(e))
+                when = ("in a few seconds" if wait is None or wait < 60 else
+                        f"in about {round(wait / 60)} min" if wait < 3600 else f"in about {wait / 3600:.1f} h")
+                r = {"answer": f"⏳ The language model hit its free-tier limit. It should work again {when}. "
+                               "You can also set a different LLM_MODEL / LLM_BASE_URL in your .env to switch provider.",
                      "sources": [], "trace": [], "refused": False, "low_confidence": False}
             except Exception as e:
                 r = {"answer": f"Error: {e}", "sources": [], "trace": [], "refused": False, "low_confidence": False}
@@ -494,6 +510,5 @@ with chat_col:
         if was_empty:  # redraw in chat layout: greeting and suggestions gone, input bar at the bottom
             st.rerun()
 
-if side_col is not None:
-    with side_col:
-        render_preview(ss.preview)
+if ss.preview:  # a fixed panel on the right: stays on screen however far you have scrolled
+    render_preview(ss.preview)

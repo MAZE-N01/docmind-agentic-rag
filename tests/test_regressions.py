@@ -116,3 +116,13 @@ def test_strip_latex_keeps_exponent_grouping():
     assert strip_latex(r"PE = \sin(pos/10000^{2i/d_{model}})") == "PE = sin(pos/10000^(2i/d_model))"
     assert strip_latex(r"$x^{2} + W_{Q}$") == "x^2 + W_Q"
     assert strip_latex(r"$10^{-3}$") == "10^-3"
+
+
+def test_parse_retry_after():
+    from app.utils import parse_retry_after
+    assert abs(parse_retry_after("Rate limit reached. Please try again in 389.999999ms. Need more tokens?") - 0.39) < 0.01
+    assert parse_retry_after("try again in 2m3.5s.") == 123.5
+    assert abs(parse_retry_after("Please try again in 14m32.4s") - 872.4) < 0.01
+    assert parse_retry_after("try again in 1h2m3s") == 3723.0
+    assert parse_retry_after("try again in 5.2s. Need") == 5.2
+    assert parse_retry_after("some other error") is None

@@ -20,7 +20,7 @@ from rank_bm25 import BM25Okapi
 
 from . import config, embed
 from .utils import (answer_lang, collection_name, clean_question, extract_json, has_arabic, is_broad,  # noqa: F401
-                    is_idk, is_quiz_request, is_summary_request, quiz_count, topic_query, has_refine_cue, is_answer_request, is_lang_only, is_library_question, is_rewrite, is_smalltalk, needs_followup, refers_back, rrf, sample_evenly,
+                    is_idk, parse_retry_after, is_quiz_request, is_summary_request, quiz_count, topic_query, has_refine_cue, is_answer_request, is_lang_only, is_library_question, is_rewrite, is_smalltalk, needs_followup, refers_back, rrf, sample_evenly,
                     strip_latex, tokenize, wants_detail)
 
 IDK = "I don't know based on the documents."
@@ -109,19 +109,25 @@ def llm(system: str, user: str, temperature: float = 0.0, model: str | None = No
     fast_fail = config.MODEL_FALLBACK and model != config.LLM_MODEL
     client = _client().with_options(max_retries=0) if fast_fail else _client()
     t0 = time.perf_counter()
-    try:
-        resp = client.chat.completions.create(
-            model=model,
-            temperature=temperature,
-            extra_body=extra,
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        )
-    except RateLimitError:
-        _note("llm_rate_limited", time.perf_counter() - t0, model=model)
-        if config.MODEL_FALLBACK and model != config.LLM_MODEL:  # e.g. daily token limit of the big model
-            print(f"[rate limit] {model} is rate-limited, falling back to {config.LLM_MODEL}")
-            return llm(system, user, temperature, model=config.LLM_MODEL)
-        raise
+    for attempt in range(3):
+        try:
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=temperature,
+                extra_body=extra,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            )
+            break
+        except RateLimitError as e:
+            _note("llm_rate_limited", time.perf_counter() - t0, model=model)
+            if fast_fail:  # e.g. daily token limit of the big model: use the small one instead
+                print(f"[rate limit] {model} is rate-limited, falling back to {config.LLM_MODEL}")
+                return llm(system, user, temperature, model=config.LLM_MODEL)
+            wait = parse_retry_after(str(e))
+            if attempt < 2 and wait is not None and wait <= config.RATE_LIMIT_MAX_WAIT:
+                time.sleep(wait + 0.3)  # per-minute token limits clear in seconds: wait instead of failing
+                continue
+            raise  # long wait (daily limit) or unknown: let the caller show a clear message
     _note("llm", time.perf_counter() - t0, model=model)
     return (resp.choices[0].message.content or "").strip()
 

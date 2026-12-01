@@ -404,3 +404,18 @@ def topic_query(q: str) -> str:
     """'summarize the section about positional encoding' -> 'positional encoding' (a better search query)."""
     t = _SUMMARY_WRAP.sub("", q).strip(" ?.!؟")
     return t if len(t) >= 3 else q
+
+
+_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
+
+
+def parse_retry_after(text: str) -> float | None:
+    """Seconds to wait from a provider's rate-limit message ('try again in 389ms', '2m3.5s', '1h2m3s'), else None."""
+    m = re.search(r"try again in\s+([0-9hms.\s]+)", text, re.I)
+    if not m:
+        return None
+    parts = re.findall(r"(\d+(?:\.\d+)?)\s*(ms|h|m|s)", m.group(1), re.I)
+    if not parts:
+        return None
+    return sum(float(n) * _UNIT_SECONDS[u.lower()] for n, u in parts)
+
