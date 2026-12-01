@@ -53,12 +53,8 @@ for key, default in (("dc", 0), ("s_lang", "Auto"), ("s_depth", "Balanced"), ("s
 # ---------------- ChatGPT-style look ----------------
 OPEN = ss.rail_open
 W = 270 if OPEN else 64
-PANEL_W = "min(560px, 42vw)"  # width of the source preview panel
-if ss.preview:  # leave room on the right for the fixed preview panel
-    CHAT_CSS = (f".block-container {{max-width: none; margin: 0 calc({PANEL_W} + 2.5rem) 0 1.5rem; padding-top: 4.5rem;}}\n"
-                f'[data-testid="stBottom"] {{padding-right: calc({PANEL_W} + 2.5rem);}}')
-else:
-    CHAT_CSS = f".block-container {{max-width: {WIDTHS[ss.s_width]}px; padding-top: 4.5rem;}}"
+CHAT_W = "96%" if ss.preview else f"{WIDTHS[ss.s_width]}px"
+CHAT_CSS = f".block-container {{max-width: {CHAT_W}; padding-top: 4.5rem;}}"
 st.markdown(f"""<style>
 html {{font-size: {SIZES[ss.s_size]}px;}}
 .stApp, header[data-testid="stHeader"], [data-testid="stBottom"], [data-testid="stBottom"] > div {{background: #000 !important; color: #ececec;}}
@@ -76,6 +72,9 @@ section[data-testid="stSidebar"] [data-testid="stPopover"] [data-testid="stIconM
 .side-h {{font-size: .78rem; color: #8e8e8e; margin: 1rem 0 .3rem .5rem;}}
 [data-testid="stSidebarCollapseButton"], [data-testid="stToolbar"], footer {{display: none !important;}}
 {CHAT_CSS}
+div[data-testid="stColumn"]:has(.st-key-pv_panel), div[data-testid="column"]:has(.st-key-pv_panel) {{
+    position: sticky; top: 4rem; align-self: flex-start; height: fit-content;}}
+.st-key-pv_panel {{max-height: calc(100vh - 9rem); overflow-y: auto;}}
 section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] {{display: none !important;}}
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {{padding-top: 0 !important;}}
 .brand {{font-family: Georgia, "Times New Roman", serif; font-size: 2.3rem; font-weight: 500; line-height: 1.1;
@@ -84,8 +83,6 @@ section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {{padding-
 section[data-testid="stSidebar"] [class*="st-key-activechat_"] {{background: #2b2b30; border-radius: 10px;
     box-shadow: inset 3px 0 0 #8ab4ff;}}
 section[data-testid="stSidebar"] [class*="st-key-activechat_"] button {{font-weight: 600; color: #fff;}}
-.st-key-pv_panel {{position: fixed; top: 3.6rem; right: 1.2rem; width: {PANEL_W}; max-height: calc(100vh - 5rem);
-    overflow-y: auto; z-index: 1000; background: #0c0c0c; border-radius: 14px;}}
 [data-testid="stChatInput"] {{border-radius: 28px; background: #212121; border: 1px solid #2f2f2f;}}
 [data-testid="stChatInput"]:focus-within {{border-color: #4a4a4a !important; box-shadow: none !important;}}
 [data-testid="stChatInput"] textarea {{background: transparent;}}
@@ -214,6 +211,7 @@ def show_extras(m: dict, idx: int):
 
 
 def render_preview(pv: dict):
+    """The cited PDF page (or text file) in a side panel. Sticky, so it stays on screen while the chat scrolls."""
     path = DOCS / pv["source"]
     with st.container(border=True, key="pv_panel"):
         head, close = st.columns([8, 1])
@@ -454,7 +452,10 @@ elif "pending" in ss:
     q = ss.pop("pending")
 
 # ---------------- Conversation (+ side preview panel) ----------------
-chat_col = st.container()
+if ss.preview:
+    chat_col, side_col = st.columns([5, 4], gap="large")
+else:
+    chat_col, side_col = st.container(), None
 
 with chat_col:
     if DEMO:
@@ -510,5 +511,6 @@ with chat_col:
         if was_empty:  # redraw in chat layout: greeting and suggestions gone, input bar at the bottom
             st.rerun()
 
-if ss.preview:  # a fixed panel on the right: stays on screen however far you have scrolled
-    render_preview(ss.preview)
+if side_col is not None:
+    with side_col:
+        render_preview(ss.preview)
