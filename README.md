@@ -49,6 +49,23 @@ The first start downloads the search models (about 600 MB, once). Add files with
 
 Things to try: `what are all my files about?`, `make 5 quiz questions from my files` then `now answer them`, `لخص ملفاتي بالعربي`, `make it shorter`.
 
+## Benchmark
+
+Retrieval quality on 35 answerable questions about the "Attention Is All You Need" paper (the 15 unanswerable questions are not part of this test). Measured with `k=4`, no answer model involved.
+
+| Setup | Right passage in top 4 | MRR | Median time per question |
+|---|---|---|---|
+| MiniLM, dense only | 94.3% (33/35) | 0.81 | 0.0 s |
+| multilingual-e5, dense only | 97.1% (34/35) | 0.81 | 0.0 s |
+| multilingual-e5 + BM25 | 97.1% (34/35) | 0.79 | 0.0 s |
+| multilingual-e5 + BM25 + reranker (default) | 97.1% (34/35) | **0.87** | 0.6 s |
+
+MRR is the average of 1 / (position of the first correct passage), so higher means the right passage is ranked nearer the top. All setups found the right passage for the 3 Arabic questions.
+
+What this shows: the multilingual model and the reranker put the right passage higher in the list, at a cost of about half a second per question. What it does not show: the hit-rate differences are one question each, and 35 questions is a small test, so they are within noise. Answer accuracy is not included because it needs the answer model and its API quota.
+
+Reproduce it with `.\evaluation\run_retrieval_ablation.ps1` (needs the paper PDF in `data/docs`). Full reports are in [`evaluation/results/`](evaluation/results/).
+
 ## Settings
 
 Set these as environment variables or in `.env` (see `.env.example` for all of them).
