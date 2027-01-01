@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # DocMind
 
@@ -117,4 +117,4 @@ tests/           unit tests
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Made by Mazen Emad Fawzy ([GitHub](https://github.com/MAZE-N01)).
+MIT, see [LICENSE](LICENSE). Made by Mazen Emad ([GitHub](https://github.com/MAZE-N01)).
