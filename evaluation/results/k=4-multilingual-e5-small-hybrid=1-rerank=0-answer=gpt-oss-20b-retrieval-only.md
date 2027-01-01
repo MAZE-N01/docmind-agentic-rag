@@ -1,17 +1,17 @@
 # Evaluation results
 
-Settings: `k=4`, `embedder=multilingual-e5-small`, `hybrid=0`, `rerank=0`, `llm=gpt-oss-20b`, `answer_model=gpt-oss-20b`, `questions=50`
+Settings: `k=4`, `embedder=multilingual-e5-small`, `hybrid=1`, `rerank=0`, `llm=gpt-oss-20b`, `answer_model=gpt-oss-20b`, `questions=50`
 
 | Metric | Result |
 |---|---|
 | Right passage in the top-k | 97.1% (34/35), 95% CI 85-99% |
-| Mean reciprocal rank of the right passage | 0.81 |
+| Mean reciprocal rank of the right passage | 0.79 |
 | English questions | retrieval 96.9% (31/32), 95% CI 84-99% |
 | Arabic questions | retrieval 100.0% (3/3), 95% CI 44-100% |
-| Time per question | median 0.0s, 90th percentile 0.0s (mean 0.1s without rate-limit waits) |
+| Time per question | median 0.0s, 90th percentile 0.2s (mean 0.4s without rate-limit waits) |
 
 ## Failed questions (1)
 
-- **Who is the first author of the paper?** (did not retrieve the passage). Expected one of: vaswani. Got: 
+- **Which company are the authors affiliated with?** (did not retrieve the passage). Expected one of: google. Got: 
 
 Matching is by keyword, so a correct answer worded differently can be marked wrong. The test set is small, which is why the intervals are wide.

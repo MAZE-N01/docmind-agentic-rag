@@ -74,7 +74,7 @@ def main():
     if args.limit:
         qa = qa[:args.limit]
 
-    run_name = (f"k={args.k}-hybrid={int(config.HYBRID)}-rerank={int(config.RERANK)}"
+    run_name = (f"k={args.k}-{config.EMBED_MODEL.split('/')[-1]}-hybrid={int(config.HYBRID)}-rerank={int(config.RERANK)}"
                 f"-answer={(config.ANSWER_MODEL or config.LLM_MODEL).split('/')[-1]}"
                 + ("-retrieval-only" if args.retrieval_only else ""))
     out_dir = Path(args.out)
