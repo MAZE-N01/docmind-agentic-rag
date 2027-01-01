@@ -22,3 +22,9 @@ data/chats.json
 Thumbs.db
 .idea/
 .vscode/
+
+# evaluation scratch
+chroma_eval/
+data/eval_docs/
+evaluation/results/*.json
+evaluation/results/latest.md

@@ -62,7 +62,18 @@ Retrieval quality on 35 answerable questions about the "Attention Is All You Nee
 
 MRR is the average of 1 / (position of the first correct passage), so higher means the right passage is ranked nearer the top. All setups found the right passage for the 3 Arabic questions.
 
-What this shows: the multilingual model and the reranker put the right passage higher in the list, at a cost of about half a second per question. What it does not show: the hit-rate differences are one question each, and 35 questions is a small test, so they are within noise. Answer accuracy is not included because it needs the answer model and its API quota.
+Answer quality for the default setup (multilingual-e5 + BM25 + reranker), using the answer model `gpt-oss-20b` on the same paper:
+
+| Metric | Result |
+|---|---|
+| Correct answers (35 answerable questions) | 97.1% (34/35), 95% CI 85-99% |
+| Said "I don't know" on unanswerable questions | 100% (10/10) |
+| English / Arabic answers correct | 31/32 and 3/3 |
+| Median time per question | 11.1 s (includes the answer model) |
+
+The free API's daily limit stopped this run after 45 of the 50 questions, so only 10 of the 15 unanswerable questions are counted.
+
+What this shows: the multilingual model and the reranker put the right passage higher in the list, at a cost of about half a second per question. What it does not show: the hit-rate differences are one question each, and 35 questions is a small test, so they are within noise.
 
 Reproduce it with `.\evaluation\run_retrieval_ablation.ps1` (needs the paper PDF in `data/docs`). Full reports are in [`evaluation/results/`](evaluation/results/).
 
